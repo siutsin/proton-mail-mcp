@@ -6,11 +6,11 @@ Read-only unless `WRITE` or `SEND_TO` is set. Mail returns as plain text in an u
 
 ## Tools
 
-| Enabled by | Tools |
-| --- | --- |
-| Always | `list_folders`, `search`, `get_message`, `get_attachment_metadata`, `get_attachment` |
-| `WRITE=true` | `mark_messages`, `move_messages`, `label_messages`, `create_folder`, `rename_folder`, `create_draft` |
-| `SEND_TO` | `send_message` |
+|Enabled by|Tools|
+|---|---|
+|Always|`list_folders`, `search`, `get_message`, `get_attachment_metadata`, `get_attachment`|
+|`WRITE=true`|`mark_messages`, `move_messages`, `label_messages`, `create_folder`, `rename_folder`, `create_draft`|
+|`SEND_TO`|`send_message`|
 
 ## Login
 
