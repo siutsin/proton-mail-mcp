@@ -6,6 +6,11 @@
 - Do not revert unrelated local changes.
 - Update `README.md` when behaviour changes.
 
+## Layout
+
+- `cmd/proton-mail-mcp` only starts the server: environment, wiring and listening. Put mail parsing without I/O in `internal/message`, and tools, HTTP, IMAP and SMTP in `internal/mcp`.
+- Add a package under `internal/` only at a clear boundary with few exported names. Do not add a `pkg/` folder.
+
 ## Commits
 
 - Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for every commit and PR title, for example `ci: add test workflow`. The `conventional-pr-title` check fails a PR title that does not.

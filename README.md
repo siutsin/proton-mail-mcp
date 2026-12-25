@@ -60,6 +60,8 @@ An ASCII query goes to Bridge. It misses text that a line break splits in the so
 
 The server is written in Go, and its image uses a distroless base. The only module is `golang.org/x/text`, which decodes Chinese, Japanese and other legacy charsets. An unknown charset, such as UTF-7 or ISO-2022-KR, shows an `[unsupported charset x]` note in the body.
 
+The command is in `cmd/proton-mail-mcp`. `internal/mcp` holds the server, its tools and the Bridge client, and `internal/message` reads raw mail.
+
 Install [mise](https://mise.jdx.dev), then run in the repository root:
 
 ```bash
