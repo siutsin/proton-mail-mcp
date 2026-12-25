@@ -112,9 +112,9 @@ func TestSummary(t *testing.T) {
 }
 
 func TestCutHeaderShowsNoName(t *testing.T) {
-	name, spaces := `From: "boss@example.com"`, strings.Repeat(" ", maxPeek)
+	name, spaces := `From: "boss@example.com"`, strings.Repeat(" ", MaxPeek)
 	for raw, want := range map[string]string{
-		"Subject: a\r\n" + (name + spaces)[:maxPeek]:                    noAddress,
+		"Subject: a\r\n" + (name + spaces)[:MaxPeek]:                    noAddress,
 		"Subject: a\r\n" + name + "\r\n" + spaces:                       noAddress,
 		"Subject: a" + spaces:                                           noAddress,
 		"Subject: a" + spaces + "\r\nFro":                               noAddress,

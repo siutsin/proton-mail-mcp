@@ -27,10 +27,11 @@ import (
 const (
 	// MaxAttachments is the most attachments that one message can have.
 	MaxAttachments = 50
+	// MaxPeek is the byte limit of a header fetch. A block of this size can be cut.
+	MaxPeek = 16 << 10
 
 	maxDepth     = 20
 	maxStructure = 64 << 10
-	maxPeek      = 16 << 10 // The byte limit in headerPeek of package mcp.
 	noAddress    = "[address cannot be read]"
 )
 
@@ -142,7 +143,7 @@ func AddressHeader(raw []byte, key string, limit int) string {
 
 // cutHeaders reports if the fetch limit cut the headers, and names the last one.
 func cutHeaders(raw []byte) (last string, cut bool) {
-	if len(raw) < maxPeek {
+	if len(raw) < MaxPeek {
 		return "", false
 	}
 	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))

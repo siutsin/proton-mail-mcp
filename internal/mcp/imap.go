@@ -33,12 +33,13 @@ const (
 	inbox  = "INBOX"
 	drafts = "Drafts"
 
-	headerPeek   = "[HEADER.FIELDS (FROM TO SUBJECT DATE)]<0.16384>"
 	internalPeek = "[HEADER.FIELDS (X-PM-INTERNAL-ID)]"
 	wholeMessage = "[]<0.524288>" // maxFetch bytes.
 )
 
 var (
+	headerPeek = "[HEADER.FIELDS (FROM TO SUBJECT DATE)]<0." + strconv.Itoa(message.MaxPeek) + ">"
+
 	literalRE = regexp.MustCompile(`\{(\d+)\}$`)
 	quotedRE  = regexp.MustCompile(`"(?:\\.|[^"\\])*"`)
 	fetchRE   = regexp.MustCompile(`^\* \d+ FETCH \(`)
