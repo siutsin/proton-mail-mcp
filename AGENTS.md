@@ -2,7 +2,7 @@
 
 ## Scope
 
-- This repository holds one project: an MCP server for Proton Mail through Proton Bridge.
+- This repository holds one project: an MCP server for Proton Mail through Proton Bridge, plus the Bridge container image in `bridge/`.
 - Do not revert unrelated local changes.
 - Update `README.md` when behaviour changes.
 

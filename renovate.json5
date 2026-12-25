@@ -35,9 +35,27 @@
       "versioning": "regex:^(?<compatibility>.+)/v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
+      "description": "Bridge upstream bumps publish on merge. They merge after review, not by automerge.",
+      "matchManagers": ["custom.regex"],
+      "automerge": false
+    },
+    {
       "description": "Vulnerability fixes ship at once. The age wait stays for all other updates.",
       "matchJsonata": ["$exists(vulnerabilityFixVersion) or $exists(isVulnerabilityAlert)"],
       "minimumReleaseAge": null
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Watch the pinned Bridge upstream ref.",
+      "managerFilePatterns": ["/bridge/Dockerfile$/"],
+      "matchStrings": [
+        "ARG UPSTREAM_REF=(?<currentValue>v[0-9]+(?:\\.[0-9]+)*)"
+      ],
+      "depNameTemplate": "ProtonMail/proton-bridge",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
     }
   ]
 }

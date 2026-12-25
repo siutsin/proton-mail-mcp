@@ -14,10 +14,10 @@ lint-yaml: ## Check YAML files with ryl
 	@ryl check --strict .
 
 .PHONY: lint-docker
-lint-docker: ## Check the Dockerfile with hadolint
+lint-docker: ## Check the Dockerfiles with hadolint
 	@echo "Checking Dockerfile..."
 	@command -v hadolint >/dev/null 2>&1 || { echo "hadolint is required; install it before running make test"; exit 1; }
-	@hadolint Dockerfile
+	@hadolint Dockerfile bridge/Dockerfile
 	@echo "Dockerfile linting passed!"
 
 .PHONY: lint-go
