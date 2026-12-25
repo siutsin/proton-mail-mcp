@@ -42,6 +42,8 @@ jobs:
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           sha=$(sed -n 's/^ARG UPSTREAM_SHA=//p' bridge/Dockerfile | head -1)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          resolved=$(git ls-remote https://github.com/ProtonMail/proton-bridge.git "refs/tags/$version" "refs/tags/$version^{}" | tail -1 | cut -f1)
+          [[ "$resolved" == "$sha" ]] || { echo "::error::Upstream tag does not match pinned commit. Update UPSTREAM_SHA."; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
