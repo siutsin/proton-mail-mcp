@@ -8,7 +8,7 @@
 
 ## Commits
 
-- Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for every commit and PR title, for example `ci: add test workflow`. The `pr-title` check fails a PR title that does not.
+- Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for every commit and PR title, for example `ci: add test workflow`. The `conventional-pr-title` check fails a PR title that does not.
 - Add a scope only where it helps, because the whole repository is one project.
 - Do not add an agent as co-author.
 

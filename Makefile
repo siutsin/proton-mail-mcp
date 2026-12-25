@@ -13,7 +13,7 @@ lint-markdown: ## Check Markdown files with markdownlint
 .PHONY: lint-zizmor
 lint-zizmor: ## Run zizmor audit on workflows
 	@echo "Running zizmor audit..."
-	@zizmor --no-config --min-severity high .
+	@zizmor --strict-collection --min-severity high .
 
 .PHONY: lint-yaml
 lint-yaml: ## Check YAML files with yamllint

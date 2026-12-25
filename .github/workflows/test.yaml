@@ -2,13 +2,9 @@ name: Test
 
 on:
   push:
-    branches:
-      - master
-  # No path filter: test is meant to be a required check, so it must
-  # report on every pull request.
+    branches: [main, master]
+  # No filter: test is a required check, so it must report on every PR.
   pull_request:
-    branches:
-      - master
 
 permissions: {}
 
@@ -24,7 +20,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: siutsin/actions/setup-mise@c9835afcb5408558075a38acfb0900dfa5f522d990681e7d384871f29801e036
 
       - name: Run tests
         run: make test
