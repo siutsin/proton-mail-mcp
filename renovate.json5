@@ -1,0 +1,37 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    ":semanticCommits"
+  ],
+  "automerge": true,
+  "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": { "enabled": true },
+  "rebaseWhen": "behind-base-branch",
+  "logLevelRemap": [
+    {
+      "matchMessage": "/Some .+ did not have a releaseTimestamp, but as we're running with minimumReleaseAgeBehaviour=timestamp-optional, proceeding/",
+      "newLogLevel": "info"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "CI actions and tools run with write tokens. A human merges those.",
+      "matchManagers": ["github-actions", "mise"],
+      "automerge": false
+    },
+    {
+      "description": "Base image bumps change the runtime image. They merge after review, not by automerge.",
+      "matchManagers": ["dockerfile"],
+      "automerge": false,
+      "minimumReleaseAge": "1 day",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Vulnerability fixes ship at once. The age wait stays for all other updates.",
+      "matchJsonata": ["$exists(vulnerabilityFixVersion) or $exists(isVulnerabilityAlert)"],
+      "minimumReleaseAge": null
+    }
+  ]
+}
