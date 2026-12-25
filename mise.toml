@@ -1,0 +1,7 @@
+[tools]
+go = "1.27.5"
+golangci-lint = "2.16.0"
+"aqua:zizmorcore/zizmor" = "1.33.1"
+"github:hadolint/hadolint" = "v2.17.0"
+"github:owenlamont/ryl" = "0.31.0"
+"github:rvben/rumdl" = "0.4.4"

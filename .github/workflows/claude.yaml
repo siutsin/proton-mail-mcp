@@ -1,0 +1,37 @@
+name: Claude Code
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened, assigned]
+
+permissions: {}
+
+# A new push cancels the review of the old one. Comments never cancel a run.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{
+    github.event.comment.id || github.event.review.id ||
+    github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  claude-review:
+    # Only a PR run gets the name of the required check. A comment cannot replace its result.
+    name: ${{ github.event_name == 'pull_request' && 'claude-review' || 'claude-reply' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: automation
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: siutsin/actions/claude-review@c9835afcb5408558075a38acfb0900dfa5f522d990681e7d384871f29801e036
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

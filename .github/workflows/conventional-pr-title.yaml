@@ -1,0 +1,16 @@
+name: Conventional PR Title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  conventional-pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check PR title
+        uses: siutsin/actions/conventional-pr-title@c9835afcb5408558075a38acfb0900dfa5f522d990681e7d384871f29801e036
