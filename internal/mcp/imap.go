@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"bufio"
@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf16"
+
+	"github.com/siutsin/proton-mail-mcp/internal/message"
 )
 
 const (
@@ -31,12 +33,13 @@ const (
 	inbox  = "INBOX"
 	drafts = "Drafts"
 
-	headerPeek   = "[HEADER.FIELDS (FROM TO SUBJECT DATE)]<0.16384>"
 	internalPeek = "[HEADER.FIELDS (X-PM-INTERNAL-ID)]"
 	wholeMessage = "[]<0.524288>" // maxFetch bytes.
 )
 
 var (
+	headerPeek = "[HEADER.FIELDS (FROM TO SUBJECT DATE)]<0." + strconv.Itoa(message.MaxPeek) + ">"
+
 	literalRE = regexp.MustCompile(`\{(\d+)\}$`)
 	quotedRE  = regexp.MustCompile(`"(?:\\.|[^"\\])*"`)
 	fetchRE   = regexp.MustCompile(`^\* \d+ FETCH \(`)
@@ -49,23 +52,25 @@ var (
 	unseenRE  = regexp.MustCompile(`\bUNSEEN (\d+)`)
 )
 
-type config struct {
-	addr, smtpAddr string
-	user, password string
-	fingerprint    []byte
-	fromName       string
-	write          bool
-	sendTo         []string
+// Config holds the account and what the tools can do.
+type Config struct {
+	Addr, SMTPAddr string // IMAP and SMTP of Bridge.
+	User, Password string
+	Fingerprint    []byte // SHA-256 of the Bridge certificate.
+	FromName       string
+	Write          bool     // Turns on the organise and draft tools.
+	SendTo         []string // From ParseSendTo. Not empty turns on send_message.
+	Version        string   // Reported to clients.
 }
 
 // tls pins the certificate that Bridge uses for IMAP and SMTP.
-func (c config) tls() *tls.Config {
+func (c Config) tls() *tls.Config {
 	return &tls.Config{
 		// Bridge uses a self-signed certificate. VerifyConnection pins it.
 		InsecureSkipVerify: true, //nolint:gosec // The fingerprint pin replaces chain checks.
 		VerifyConnection: func(state tls.ConnectionState) error {
 			sum := sha256.Sum256(state.PeerCertificates[0].Raw)
-			if subtle.ConstantTimeCompare(sum[:], c.fingerprint) != 1 {
+			if subtle.ConstantTimeCompare(sum[:], c.Fingerprint) != 1 {
 				return errors.New("tls fingerprint mismatch")
 			}
 			return nil
@@ -127,18 +132,18 @@ type fetched struct {
 }
 
 // internalID is the Proton id of a message fetched with internalPeek.
-func (f fetched) internalID() string { return readHeader(f.literals[0])["x-pm-internal-id"] }
+func (f fetched) internalID() string { return message.Header(f.literals[0])["x-pm-internal-id"] }
 
 func (f fetched) has(flag string) bool { return slices.Contains(f.flags, flag) }
 
 // connect logs in. It sends the password only after the certificate matches the
 // pinned fingerprint.
-func connect(ctx context.Context, cfg config, idle, total time.Duration) (*session, error) {
-	if cfg.user == "" || cfg.password == "" || len(cfg.fingerprint) != sha256.Size {
+func connect(ctx context.Context, cfg Config, idle, total time.Duration) (*session, error) {
+	if cfg.User == "" || cfg.Password == "" || len(cfg.Fingerprint) != sha256.Size {
 		return nil, errors.New("not configured")
 	}
 	dialer := net.Dialer{Timeout: idle}
-	raw, err := dialer.DialContext(ctx, "tcp", cfg.addr)
+	raw, err := dialer.DialContext(ctx, "tcp", cfg.Addr)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +158,7 @@ func connect(ctx context.Context, cfg config, idle, total time.Duration) (*sessi
 	return s, nil
 }
 
-func (s *session) login(ctx context.Context, cfg config) error {
+func (s *session) login(ctx context.Context, cfg Config) error {
 	greeting, err := s.read()
 	if err != nil {
 		return err
@@ -173,7 +178,7 @@ func (s *session) login(ctx context.Context, cfg config) error {
 	}
 	s.conn = conn
 	s.r.Reset(conn)
-	_, err = s.command("LOGIN " + quote(cfg.user) + " " + quote(cfg.password))
+	_, err = s.command("LOGIN " + quote(cfg.User) + " " + quote(cfg.Password))
 	return err
 }
 
@@ -310,14 +315,14 @@ func (f filter) decodedQuery() bool {
 }
 
 func (f filter) matches(raw []byte) bool {
-	header := readHeader(raw)
+	header := message.Header(raw)
 	for name, want := range map[string]string{"from": f.from, "to": f.to, "subject": f.subject} {
-		if !strings.Contains(squash(cleanField(header[name], len(header[name]))), squash(want)) {
+		if !strings.Contains(squash(message.CleanField(header[name], len(header[name]))), squash(want)) {
 			return false
 		}
 	}
 	return !f.decodedQuery() || strings.Contains(
-		squash(cleanField(header["from"], 300)+"\n"+cleanField(header["subject"], 300)+"\n"+plainBody(raw)), squash(f.query))
+		squash(message.CleanField(header["from"], 300)+"\n"+message.CleanField(header["subject"], 300)+"\n"+message.PlainBody(raw)), squash(f.query))
 }
 
 // search returns the newest matching UIDs, newest first.

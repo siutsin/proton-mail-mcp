@@ -1,6 +1,6 @@
-// Command proton-mail-mcp is a Proton Mail MCP server. It talks IMAP and SMTP to
-// Bridge on loopback only. It is read-only unless WRITE or SEND_TO is set.
-package main
+// Package mcp serves Proton Mail tools over MCP. It talks IMAP and SMTP to Bridge.
+// It is read-only unless Config allows changes or recipients.
+package mcp
 
 import (
 	"bytes"
@@ -16,9 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,6 +24,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/siutsin/proton-mail-mcp/internal/message"
 )
 
 const (
@@ -39,12 +39,13 @@ const (
 	maxRequestID  = 256 // The reply repeats it.
 	ratePerMin    = 30
 	sendsPerHour  = 20
-	bodyTimeout   = 10 * time.Second
+	maxHeader     = 4000 // Characters of one address header.
+
+	// BodyTimeout is the time to read the body of a request.
+	BodyTimeout = 10 * time.Second
 )
 
 var (
-	version = "dev" // Set by the linker.
-
 	errInvalid = errors.New("invalid request")
 	errRate    = errors.New("rate limited")
 	errMissing = userError("message moved, search again")
@@ -58,8 +59,9 @@ type userError string
 
 func (e userError) Error() string { return string(e) }
 
-type server struct {
-	cfg   config
+// Server answers MCP requests. Create it with New.
+type Server struct {
+	cfg   Config
 	key   []byte
 	audit io.Writer
 	ready atomic.Bool
@@ -73,10 +75,11 @@ type server struct {
 	moves []time.Time
 }
 
-func newServer(cfg config, audit io.Writer) *server {
+// New returns a server that writes one audit line for each tool call.
+func New(cfg Config, audit io.Writer) *Server {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key) // crypto/rand.Read never returns an error.
-	s := &server{cfg: cfg, key: key, audit: audit, slots: make(chan struct{}, maxParallel)}
+	s := &Server{cfg: cfg, key: key, audit: audit, slots: make(chan struct{}, maxParallel)}
 	s.list, s.tools = s.enabledTools()
 	return s
 }
@@ -160,15 +163,15 @@ func (a arguments) flag(key string) (on, set bool, err error) {
 	return false, false, errInvalid
 }
 
-func (a arguments) files() ([]file, error) {
+func (a arguments) files() ([]message.File, error) {
 	if a["attachments"] == nil {
 		return nil, nil
 	}
 	list, ok := a["attachments"].([]any)
-	if !ok || len(list) > maxAttachments {
+	if !ok || len(list) > message.MaxAttachments {
 		return nil, errInvalid
 	}
-	var out []file
+	var out []message.File
 	for _, item := range list {
 		fields, ok := item.(map[string]any)
 		if !ok {
@@ -179,7 +182,7 @@ func (a arguments) files() ([]file, error) {
 		if err != nil {
 			return nil, userError("attachment data is not valid base64")
 		}
-		out = append(out, file{cmp.Or(fileName(args.text("filename")), "attachment"), args.text("content_type"), data})
+		out = append(out, message.File{Name: cmp.Or(message.FileName(args.text("filename")), "attachment"), ContentType: args.text("content_type"), Data: data})
 	}
 	return out, nil
 }
@@ -190,17 +193,17 @@ type reference struct {
 	folder        string
 }
 
-func (s *server) sign(text string) string {
+func (s *Server) sign(text string) string {
 	mac := hmac.New(sha256.New, s.key)
 	mac.Write([]byte(text))
 	return base64.RawURLEncoding.EncodeToString([]byte(text)) + "." + hex.EncodeToString(mac.Sum(nil))[:24]
 }
 
-func (s *server) makeID(ref reference) string {
+func (s *Server) makeID(ref reference) string {
 	return s.sign(fmt.Sprintf("%d %d %s", ref.uid, ref.validity, ref.folder))
 }
 
-func (s *server) parseID(id string) (reference, error) {
+func (s *Server) parseID(id string) (reference, error) {
 	encoded, _, _ := strings.Cut(id, ".")
 	text, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil || !hmac.Equal([]byte(id), []byte(s.sign(string(text)))) {
@@ -225,11 +228,11 @@ func fence(lines ...string) string {
 		"----- BEGIN UNTRUSTED MAIL " + code + " -----\n" + body + "\n----- END UNTRUSTED MAIL " + code + " -----"
 }
 
-func (s *server) connect(ctx context.Context) (*session, error) {
+func (s *Server) connect(ctx context.Context) (*session, error) {
 	return connect(ctx, s.cfg, 30*time.Second, 5*time.Minute)
 }
 
-func (s *server) run(ctx context.Context, name string, args arguments) (result, error) {
+func (s *Server) run(ctx context.Context, name string, args arguments) (result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
@@ -245,7 +248,7 @@ func (s *server) run(ctx context.Context, name string, args arguments) (result, 
 	return tool(ctx, args)
 }
 
-func (s *server) callTool(ctx context.Context, name string, args arguments) toolResult {
+func (s *Server) callTool(ctx context.Context, name string, args arguments) toolResult {
 	started := time.Now()
 	res, err := s.run(ctx, name, args)
 	if err != nil {
@@ -304,7 +307,7 @@ func folderLabel(name string) string {
 
 // logCall never logs mail content. Error texts come from this program, net and
 // tls, not from the IMAP server.
-func (s *server) logCall(name, query string, res result, err error, started time.Time) {
+func (s *Server) logCall(name, query string, res result, err error, started time.Time) {
 	if s.tools[name] == nil {
 		name = "unknown"
 	}
@@ -330,7 +333,8 @@ func (s *server) logCall(name, query string, res result, err error, started time
 	}
 }
 
-func (s *server) checkHealth(ctx context.Context) {
+// CheckHealth logs in to Bridge and stores the result for the health routes.
+func (s *Server) CheckHealth(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	imap, err := connect(ctx, s.cfg, 5*time.Second, 15*time.Second)
@@ -380,7 +384,7 @@ func parseParams(raw json.RawMessage) (callParams, error) {
 	return params, err
 }
 
-func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	// Browsers send Origin on every POST. This stops CSRF and DNS rebinding.
 	if r.Header["Origin"] != nil {
 		w.WriteHeader(http.StatusForbidden)
@@ -393,7 +397,7 @@ func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The wait for a slot must not use up the time to read the body.
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTimeout)) //nolint:errcheck // The old deadline is safe too.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyTimeout)) //nolint:errcheck // The old deadline is safe too.
 	var req rpcRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&req); err != nil || len(req.ID) > maxRequestID {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil,
@@ -410,7 +414,7 @@ func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		reply["result"] = map[string]any{
 			"protocolVersion": "2025-06-18",
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "proton-mail-mcp", "version": version},
+			"serverInfo":      map[string]any{"name": "proton-mail-mcp", "version": s.cfg.Version},
 		}
 	case "tools/list":
 		reply["result"] = map[string]any{"tools": s.list}
@@ -429,7 +433,8 @@ func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, reply)
 }
 
-func (s *server) handler() http.Handler {
+// Handler returns the health and MCP routes.
+func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "imap": s.ready.Load()})
@@ -443,56 +448,4 @@ func (s *server) handler() http.Handler {
 	})
 	mux.HandleFunc("POST /mcp", s.handleMCP)
 	return mux
-}
-
-// parseFingerprint returns nil for a value that is not a SHA-256 hash, so that
-// connect fails closed.
-func parseFingerprint(v string) []byte {
-	sum, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(v), ":", ""))
-	if err != nil || len(sum) != sha256.Size {
-		return nil
-	}
-	return sum
-}
-
-// listenAddr is loopback unless BIND_ADDR opts in to a wider bind. The
-// server has no auth of its own, so a wider bind needs a gated route in
-// front of it.
-func listenAddr() string {
-	return net.JoinHostPort(cmp.Or(os.Getenv("BIND_ADDR"), "127.0.0.1"),
-		cmp.Or(os.Getenv("PORT"), "8080"))
-}
-
-func main() {
-	cfg := config{
-		addr:        "127.0.0.1:1143",
-		smtpAddr:    "127.0.0.1:1025",
-		user:        os.Getenv("PROTON_ADDRESS"),
-		password:    os.Getenv("BRIDGE_PASSWORD"),
-		fingerprint: parseFingerprint(os.Getenv("BRIDGE_TLS_FINGERPRINT")),
-		fromName:    cleanField(os.Getenv("FROM_NAME"), 200),
-		write:       os.Getenv("WRITE") == "true",
-	}
-	var err error
-	if cfg.sendTo, err = parseSendTo(os.Getenv("SEND_TO")); err != nil {
-		log.Fatalf("SEND_TO: %v", err)
-	}
-	if (cfg.write || len(cfg.sendTo) > 0) && !addressRE.MatchString(cfg.user) {
-		log.Fatal("PROTON_ADDRESS is not a plain address")
-	}
-	s := newServer(cfg, os.Stdout)
-	go func() {
-		for {
-			s.checkHealth(context.Background())
-			time.Sleep(time.Minute)
-		}
-	}()
-	srv := &http.Server{
-		Addr:        listenAddr(),
-		Handler:     s.handler(),
-		ReadTimeout: bodyTimeout,
-		// A client that stops reading must not keep its slot. Calls end before this.
-		WriteTimeout: 10 * time.Minute,
-	}
-	log.Fatal(srv.ListenAndServe())
 }

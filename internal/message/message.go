@@ -1,4 +1,6 @@
-package main
+// Package message reads raw mail and the IMAP description of its structure. It is
+// lenient, because real mail is often malformed.
+package message
 
 import (
 	"bytes"
@@ -8,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"mime"
 	"net/mail"
 	"regexp"
@@ -22,13 +25,14 @@ import (
 )
 
 const (
-	maxDepth       = 20
-	maxStructure   = 64 << 10
-	maxAttachments = 50
-	maxHeader      = 4000 // Characters of one address header.
+	// MaxAttachments is the most attachments that one message can have.
+	MaxAttachments = 50
+	// MaxPeek is the byte limit of a header fetch. A block of this size can be cut.
+	MaxPeek = 16 << 10
 
-	maxPeek   = 16 << 10 // The byte limit in headerPeek.
-	noAddress = "[address cannot be read]"
+	maxDepth     = 20
+	maxStructure = 64 << 10
+	noAddress    = "[address cannot be read]"
 )
 
 var (
@@ -43,6 +47,12 @@ var (
 	tokenRE    = regexp.MustCompile(`"(?:\\.|[^"\\])*"|[()]|[^\s()"]+`)
 )
 
+// File is a decoded attachment.
+type File struct {
+	Name, ContentType string
+	Data              []byte
+}
+
 // charsetAliases holds names that htmlindex does not know.
 var charsetAliases = map[string]string{
 	"cp932": "shift_jis", "cp936": "gbk", "ms936": "gbk", "euc-cn": "gbk",
@@ -50,8 +60,8 @@ var charsetAliases = map[string]string{
 	"iso-2022-jp-1": "iso-2022-jp", "iso-2022-jp-2": "iso-2022-jp", "iso-2022-jp-3": "iso-2022-jp",
 }
 
-// toUTF8 reports false when it cannot decode the charset.
-func toUTF8(raw []byte, charset string) (string, bool) {
+// ToUTF8 decodes raw. It reports false when it cannot decode the charset.
+func ToUTF8(raw []byte, charset string) (string, bool) {
 	name, _, _ := strings.Cut(strings.ToLower(charset), "*") // RFC 2231 allows a language after "*".
 	enc := simplifiedchinese.HZGB2312
 	switch name {
@@ -81,7 +91,7 @@ func decodeWords(value string) string {
 	var charset string
 	start, pos := 0, 0 // The words in raw are value[start:pos].
 	flush := func() {
-		text, ok := toUTF8(raw, charset)
+		text, ok := ToUTF8(raw, charset)
 		if !ok {
 			text = value[start:pos]
 		}
@@ -109,22 +119,22 @@ func decodeWords(value string) string {
 	return out.String() + value[pos:]
 }
 
-// cleanField decodes a header value and makes it one line of at most limit
+// CleanField decodes a header value and makes it one line of at most limit
 // characters. Decoding comes first, because encoded words can hold newlines.
-func cleanField(value string, limit int) string {
+func CleanField(value string, limit int) string {
 	value = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
 	}, strings.ToValidUTF8(decodeWords(value), "\uFFFD"))
-	return truncate(strings.Join(strings.Fields(value), " "), limit)
+	return Truncate(strings.Join(strings.Fields(value), " "), limit)
 }
 
-// addressHeader returns an address header for display. The fetch limit can cut
+// AddressHeader returns an address header for display. The fetch limit can cut
 // the headers, and the address can be in the missing part.
-func addressHeader(raw []byte, key string, limit int) string {
-	value, ok := readHeader(raw)[key]
+func AddressHeader(raw []byte, key string, limit int) string {
+	value, ok := Header(raw)[key]
 	if last, cut := cutHeaders(raw); cut && (!ok || last == key) {
 		return noAddress
 	}
@@ -133,7 +143,7 @@ func addressHeader(raw []byte, key string, limit int) string {
 
 // cutHeaders reports if the fetch limit cut the headers, and names the last one.
 func cutHeaders(raw []byte) (last string, cut bool) {
-	if len(raw) < maxPeek {
+	if len(raw) < MaxPeek {
 		return "", false
 	}
 	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
@@ -146,14 +156,14 @@ func cutHeaders(raw []byte) (last string, cut bool) {
 	return last, true
 }
 
-// addressLine is cleanField for address headers. The address follows the name, so
+// addressLine is CleanField for address headers. The address follows the name, so
 // a long name could hide it. A line over the limit shows only whole addresses.
 func addressLine(value string, limit int) string {
-	line := cleanField(value, len(value))
-	if truncate(line, limit) == line {
+	line := CleanField(value, len(value))
+	if Truncate(line, limit) == line {
 		return line
 	}
-	list, err := parseAddressList(value)
+	list, err := ParseAddressList(value)
 	if err != nil {
 		return noAddress
 	}
@@ -168,7 +178,22 @@ func addressLine(value string, limit int) string {
 	return out
 }
 
-func truncate(value string, limit int) string {
+// ParseAddressList accepts names in any charset, so it does not decode them.
+func ParseAddressList(value string) ([]*mail.Address, error) {
+	ascii := []byte(value)
+	for i, b := range ascii {
+		if b > '~' {
+			ascii[i] = '?'
+		}
+	}
+	parser := mail.AddressParser{WordDecoder: &mime.WordDecoder{
+		CharsetReader: func(_ string, r io.Reader) (io.Reader, error) { return r, nil },
+	}}
+	return parser.ParseList(string(ascii))
+}
+
+// Truncate cuts a value to limit characters.
+func Truncate(value string, limit int) string {
 	if runes := []rune(value); len(runes) > limit {
 		return string(runes[:limit])
 	}
@@ -213,6 +238,19 @@ func splitHeader(raw []byte, part bool) (map[string]string, []byte) {
 	return header, raw
 }
 
+// Header returns the headers of a message. Keys are lower case and the first value
+// wins.
+func Header(raw []byte) map[string]string {
+	header, _ := splitHeader(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), false)
+	return header
+}
+
+// Summary returns the headers that identify a message, for display.
+func Summary(raw []byte) (from, subject, date string) {
+	header := Header(raw)
+	return AddressHeader(raw, "from", 300), CleanField(header["subject"], 300), CleanField(header["date"], 300)
+}
+
 func splitParts(body []byte, boundary string) [][]byte {
 	var parts [][]byte
 	start := -1
@@ -248,7 +286,9 @@ func param(re *regexp.Regexp, value string) string {
 	return ""
 }
 
-func plainBody(raw []byte) string {
+// PlainBody returns the text of a message. It uses HTML only if there is no plain
+// text.
+func PlainBody(raw []byte) string {
 	var plain, htm []string
 	collectText(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), 0, &plain, &htm)
 	if len(plain) > 0 {
@@ -262,8 +302,8 @@ func plainBody(raw []byte) string {
 	return spacesRE.ReplaceAllString(html.UnescapeString(text), " ")
 }
 
-// parseMedia keeps the type when the parameters are malformed.
-func parseMedia(value string) (string, map[string]string) {
+// ParseMedia splits a content type. It keeps the type when the parameters are malformed.
+func ParseMedia(value string) (string, map[string]string) {
 	media, params, err := mime.ParseMediaType(value)
 	if err != nil {
 		media, _, _ = strings.Cut(strings.ToLower(value), ";")
@@ -272,21 +312,25 @@ func parseMedia(value string) (string, map[string]string) {
 	return media, params
 }
 
-// collectFiles returns the attachments of a whole message, decoded.
-func collectFiles(raw []byte, depth int, out []file) []file {
-	if depth > maxDepth || len(out) >= maxAttachments {
+// Files returns the attachments of a whole message, decoded.
+func Files(raw []byte) []File {
+	return collectFiles(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), 0, nil)
+}
+
+func collectFiles(raw []byte, depth int, out []File) []File {
+	if depth > maxDepth || len(out) >= MaxAttachments {
 		return out
 	}
 	header, body := splitHeader(raw, depth > 0)
-	mediaType, params := parseMedia(cmp.Or(header["content-type"], "text/plain"))
+	mediaType, params := ParseMedia(cmp.Or(header["content-type"], "text/plain"))
 	if boundary := param(boundaryRE, header["content-type"]); boundary != "" && strings.HasPrefix(mediaType, "multipart/") {
 		for _, part := range splitParts(body, boundary) {
 			out = collectFiles(part, depth+1, out)
 		}
 		return out
 	}
-	disposition, fields := parseMedia(header["content-disposition"])
-	name := fileName(cmp.Or(fields["filename"], params["name"]))
+	disposition, fields := ParseMedia(header["content-disposition"])
+	name := FileName(cmp.Or(fields["filename"], params["name"]))
 	if name == "" && disposition != "attachment" && (mediaType == "text/plain" || mediaType == "text/html") {
 		return out
 	}
@@ -295,7 +339,7 @@ func collectFiles(raw []byte, depth int, out []file) []file {
 		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 		data = bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n"))
 	}
-	return append(out, file{name: cmp.Or(name, "attachment"), contentType: cmp.Or(header["content-type"], mediaType), data: data})
+	return append(out, File{Name: cmp.Or(name, "attachment"), ContentType: cmp.Or(header["content-type"], mediaType), Data: data})
 }
 
 func collectText(raw []byte, depth int, plain, htm *[]string) {
@@ -335,9 +379,9 @@ func appendText(list []string, text string) []string {
 
 func partText(body []byte, header map[string]string) string {
 	charset := param(charsetRE, header["content-type"])
-	text, ok := toUTF8(decodeTransfer(body, header), charset)
+	text, ok := ToUTF8(decodeTransfer(body, header), charset)
 	if !ok {
-		text = "[unsupported charset " + cleanField(charset, 40) + "]\n" + text
+		text = "[unsupported charset " + CleanField(charset, 40) + "]\n" + text
 	}
 	return strings.ReplaceAll(text, "\r\n", "\n")
 }
@@ -444,21 +488,38 @@ func parseStructure(text string) ([]any, error) {
 	return nil, errors.New("structure incomplete")
 }
 
-// attachment is one MIME part that is not plain body text.
-type attachment struct {
-	part, name, contentType string
-	charset, encoding       string
-	size                    uint64
+// Attachment is one MIME part that is not plain body text.
+type Attachment struct {
+	Part, Name, ContentType string
+	Charset, Encoding       string
+	Size                    uint64
 }
 
-func (a attachment) String() string {
-	return fmt.Sprintf("%s | %s | %d bytes | part %s", cmp.Or(a.name, "(unnamed)"), a.contentType, a.size, a.part)
+func (a Attachment) String() string {
+	return fmt.Sprintf("%s | %s | %d bytes | part %s", cmp.Or(a.Name, "(unnamed)"), a.ContentType, a.Size, a.Part)
+}
+
+// Decode returns the content of the attachment from its transfer form.
+func (a Attachment) Decode(raw []byte) []byte {
+	if strings.EqualFold(a.Encoding, "quoted-printable") {
+		raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	}
+	return decodeTransfer(raw, map[string]string{"content-transfer-encoding": a.Encoding})
+}
+
+// ParseAttachments returns the attachments in a BODYSTRUCTURE value.
+func ParseAttachments(structure string) ([]Attachment, error) {
+	node, err := parseStructure(structure)
+	if err != nil {
+		return nil, err
+	}
+	return attachments(node, "", nil), nil
 }
 
 // attachments appends the attachments of a node. The part is its number for
 // BODY[part].
-func attachments(node []any, part string, out []attachment) []attachment {
-	if len(node) == 0 || len(out) >= maxAttachments {
+func attachments(node []any, part string, out []Attachment) []Attachment {
+	if len(node) == 0 || len(out) >= MaxAttachments {
 		return out
 	}
 	if _, ok := node[0].([]any); ok {
@@ -476,13 +537,13 @@ func attachments(node []any, part string, out []attachment) []attachment {
 	if err != nil {
 		size = 0
 	}
-	return append(out, attachment{
-		part: cmp.Or(part, "1"), name: fileName(name), contentType: cleanField(contentType, 100),
-		charset: listParam(node[2], "charset"), encoding: asString(node[5]), size: size,
+	return append(out, Attachment{
+		Part: cmp.Or(part, "1"), Name: FileName(name), ContentType: CleanField(contentType, 100),
+		Charset: listParam(node[2], "charset"), Encoding: asString(node[5]), Size: size,
 	})
 }
 
-func childAttachments(node []any, part string, out []attachment) []attachment {
+func childAttachments(node []any, part string, out []Attachment) []Attachment {
 	end := slices.IndexFunc(node, func(child any) bool { return asList(child) == nil })
 	if end < 0 {
 		return out
@@ -490,7 +551,7 @@ func childAttachments(node []any, part string, out []attachment) []attachment {
 	// Bridge shows an attached mail that has parts as if it were those parts.
 	if strings.EqualFold(asString(node[end]), "rfc822") {
 		name, _ := extensionName(node, end+1, end+2)
-		return append(out, attachment{part: cmp.Or(part, "1"), name: fileName(name), contentType: "message/rfc822"})
+		return append(out, Attachment{Part: cmp.Or(part, "1"), Name: FileName(name), ContentType: "message/rfc822"})
 	}
 	for i, child := range node[:end] {
 		number := strconv.Itoa(i + 1)
@@ -502,10 +563,10 @@ func childAttachments(node []any, part string, out []attachment) []attachment {
 	return out
 }
 
-// fileName drops the path from a name.
-func fileName(name string) string {
-	name = cleanField(name, 1000)
-	return truncate(name[strings.LastIndexAny(name, `/\`)+1:], 200)
+// FileName drops the path from a name.
+func FileName(name string) string {
+	name = CleanField(name, 1000)
+	return Truncate(name[strings.LastIndexAny(name, `/\`)+1:], 200)
 }
 
 // partName returns the file name of a part, and if it is marked as an

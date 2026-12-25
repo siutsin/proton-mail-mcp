@@ -1,10 +1,12 @@
-package main
+package mcp
 
 import (
 	"context"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/siutsin/proton-mail-mcp/internal/message"
 )
 
 const (
@@ -16,7 +18,7 @@ const (
 )
 
 // openIDs opens the folder of the ids. All ids must be from that folder.
-func (s *server) openIDs(ctx context.Context, ids []string, write bool) (*session, []uint64, error) {
+func (s *Server) openIDs(ctx context.Context, ids []string, write bool) (*session, []uint64, error) {
 	first, uids, err := s.parseIDs(ids)
 	if err != nil {
 		return nil, nil, err
@@ -37,7 +39,7 @@ func (s *server) openIDs(ctx context.Context, ids []string, write bool) (*sessio
 }
 
 // parseIDs returns the first reference and all UIDs.
-func (s *server) parseIDs(ids []string) (first reference, uids []uint64, err error) {
+func (s *Server) parseIDs(ids []string) (first reference, uids []uint64, err error) {
 	if len(ids) == 0 {
 		return first, nil, errInvalid
 	}
@@ -63,7 +65,7 @@ func (s *server) parseIDs(ids []string) (first reference, uids []uint64, err err
 }
 
 // openWrite is openIDs for a change.
-func (s *server) openWrite(ctx context.Context, args arguments) (*session, []uint64, error) {
+func (s *Server) openWrite(ctx context.Context, args arguments) (*session, []uint64, error) {
 	imap, uids, err := s.openIDs(ctx, args.list("ids"), true)
 	if err != nil {
 		return nil, nil, err
@@ -90,7 +92,7 @@ func (s *session) present(uids []uint64) error {
 	return nil
 }
 
-func (s *server) mark(ctx context.Context, args arguments) (result, error) {
+func (s *Server) mark(ctx context.Context, args arguments) (result, error) {
 	var changes []string
 	for _, change := range []struct{ key, flag string }{{"read", `\Seen`}, {"starred", `\Flagged`}} {
 		on, set, err := args.flag(change.key)
@@ -143,7 +145,7 @@ func checkMove(from, to string) error {
 	return nil
 }
 
-func (s *server) move(ctx context.Context, args arguments) (result, error) {
+func (s *Server) move(ctx context.Context, args arguments) (result, error) {
 	first, _, err := s.parseIDs(args.list("ids"))
 	from, to := first.folder, canonical(args.text("folder"))
 	res := result{ids: args.list("ids"), folder: from, dest: to}
@@ -197,7 +199,7 @@ func (s *session) checkTrash(from string, uids []uint64) error {
 	return s.present(uids)
 }
 
-func (s *server) label(ctx context.Context, args arguments) (result, error) {
+func (s *Server) label(ctx context.Context, args arguments) (result, error) {
 	first, _, err := s.parseIDs(args.list("ids"))
 	from, label := first.folder, args.text("label")
 	res := result{ids: args.list("ids"), folder: from, dest: label}
@@ -234,12 +236,12 @@ func (s *server) label(ctx context.Context, args arguments) (result, error) {
 	return res, nil
 }
 
-func (s *server) createFolder(ctx context.Context, args arguments) (result, error) {
+func (s *Server) createFolder(ctx context.Context, args arguments) (result, error) {
 	name := args.text("name")
 	return s.changeFolder(ctx, result{folder: name}, "CREATE", name)
 }
 
-func (s *server) renameFolder(ctx context.Context, args arguments) (result, error) {
+func (s *Server) renameFolder(ctx context.Context, args arguments) (result, error) {
 	name, renamed := args.text("name"), args.text("new_name")
 	res := result{folder: name, dest: renamed}
 	if strings.HasPrefix(name, foldersPath) != strings.HasPrefix(renamed, foldersPath) {
@@ -248,7 +250,7 @@ func (s *server) renameFolder(ctx context.Context, args arguments) (result, erro
 	return s.changeFolder(ctx, res, "RENAME", name, renamed)
 }
 
-func (s *server) changeFolder(ctx context.Context, res result, command string, names ...string) (result, error) {
+func (s *Server) changeFolder(ctx context.Context, res result, command string, names ...string) (result, error) {
 	for _, name := range names {
 		if !validFolder(name, foldersPath) && !validFolder(name, labelsPath) {
 			return res, userError("the name must be under Folders/ or Labels/")
@@ -270,7 +272,7 @@ func (s *server) changeFolder(ctx context.Context, res result, command string, n
 // validFolder accepts a clean path below prefix.
 func validFolder(name, prefix string) bool {
 	rest, ok := strings.CutPrefix(name, prefix)
-	return ok && len(name) <= 300 && cleanField(rest, 300) == rest && !slices.Contains(strings.Split(rest, "/"), "")
+	return ok && len(name) <= 300 && message.CleanField(rest, 300) == rest && !slices.Contains(strings.Split(rest, "/"), "")
 }
 
 // canonical writes the inbox as Bridge does. It ignores case there only.
@@ -282,7 +284,7 @@ func canonical(folder string) string {
 }
 
 // folderOf returns the folder of the first id, or "" if the id is not valid.
-func (s *server) folderOf(ids []string) string {
+func (s *Server) folderOf(ids []string) string {
 	if len(ids) == 0 {
 		return ""
 	}
