@@ -1,0 +1,26 @@
+name: PR Title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches:
+      - master
+
+permissions: {}
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check Conventional Commits title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          TYPES='build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test'
+          PATTERN="^($TYPES)(\([a-zA-Z0-9._/-]+\))?!?: [^ ]"
+          if ! [[ "$TITLE" =~ $PATTERN ]]; then
+            echo "::error::PR title must follow Conventional Commits, for example 'ci: add test workflow'"
+            exit 1
+          fi

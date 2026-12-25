@@ -89,8 +89,7 @@ jobs:
             --max-turns 30
             --allowedTools "Bash(gh pr edit:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
           prompt: |
-            If the PR title or description does not meaningfully describe the changes, update them.
-            Use conventional commit style for the title, under 72 characters.
+            If the PR description does not meaningfully describe the changes, update it.
             Keep the description short with bullet points summarising the changes.
 
             Review the PR changes with focus on:
