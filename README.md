@@ -71,6 +71,12 @@ make test
 
 To check only the Go code, run `make lint-go test-go`.
 
+## Release
+
+Choose an unused version and a commit on the default branch. For example, run `git tag -s v1.2.3 <commit> -m v1.2.3` and `git push origin refs/tags/v1.2.3`. The workflow scans both platforms and publishes `ghcr.io/siutsin/proton-mail-mcp` as `1.2.3`. Only the highest version gets `latest`. If the version exists, the workflow fails.
+
+To verify the signed build attestation, run `gh attestation verify oci://ghcr.io/siutsin/proton-mail-mcp:1.2.3 --repo siutsin/proton-mail-mcp`.
+
 ## Licence
 
 MIT
