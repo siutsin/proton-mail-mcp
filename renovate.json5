@@ -5,6 +5,7 @@
     ":semanticCommits"
   ],
   "automerge": true,
+  "major": { "automerge": false },
   "minimumReleaseAge": "3 days",
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": { "enabled": true },
