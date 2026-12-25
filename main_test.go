@@ -619,6 +619,9 @@ func TestCutHeaderShowsNoName(t *testing.T) {
 	for raw, want := range map[string]string{
 		"Subject: a\r\n" + (name + spaces)[:maxPeek]:                    noAddress,
 		"Subject: a\r\n" + name + "\r\n" + spaces:                       noAddress,
+		"Subject: a" + spaces:                                           noAddress,
+		"Subject: a" + spaces + "\r\nFro":                               noAddress,
+		"Subject: a" + spaces + "\r\n\r\n":                              "",
 		name + " <x@evil.test>\r\nSubject: a" + spaces:                  `"boss@example.com" <x@evil.test>`,
 		name + " <x@evil.test>\r\n\r\n" + spaces + "\r\nFrom: the body": `"boss@example.com" <x@evil.test>`,
 	} {

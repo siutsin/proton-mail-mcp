@@ -121,26 +121,29 @@ func cleanField(value string, limit int) string {
 	return truncate(strings.Join(strings.Fields(value), " "), limit)
 }
 
-// addressHeader returns an address header for display.
+// addressHeader returns an address header for display. The fetch limit can cut
+// the headers, and the address can be in the missing part.
 func addressHeader(raw []byte, key string, limit int) string {
-	if cutHeader(raw) == key {
+	value, ok := readHeader(raw)[key]
+	if last, cut := cutHeaders(raw); cut && (!ok || last == key) {
 		return noAddress
 	}
-	return addressLine(readHeader(raw)[key], limit)
+	return addressLine(value, limit)
 }
 
-// cutHeader names the header that the fetch limit cut, if there is one. Its
-// address can be in the missing part.
-func cutHeader(raw []byte) string {
+// cutHeaders reports if the fetch limit cut the headers, and names the last one.
+func cutHeaders(raw []byte) (last string, cut bool) {
 	if len(raw) < maxPeek {
-		return ""
+		return "", false
 	}
 	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-	m := lastKeyRE.FindSubmatch(raw)
-	if m == nil || bytes.Contains(raw, []byte("\n\n")) {
-		return ""
+	if bytes.Contains(raw, []byte("\n\n")) {
+		return "", false
 	}
-	return strings.ToLower(string(m[1]))
+	if m := lastKeyRE.FindSubmatch(raw); m != nil {
+		last = strings.ToLower(string(m[1]))
+	}
+	return last, true
 }
 
 // addressLine is cleanField for address headers. The address follows the name, so
