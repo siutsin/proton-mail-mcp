@@ -42,6 +42,8 @@ No tool deletes mail for good. To delete, move the message to Trash. Bridge dele
 - 20 sent messages and 200 moved messages an hour.
 - 3 MiB for each downloaded attachment, 4 MiB for each request and 5 MiB for a forwarded message.
 
+If an address line is too long to show, the server leaves out the names and shows the addresses, so a long name cannot hide the real sender.
+
 Message ids stop working when the server restarts or the message moves.
 
 ## Health

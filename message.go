@@ -116,6 +116,28 @@ func cleanField(value string, limit int) string {
 	return truncate(strings.Join(strings.Fields(value), " "), limit)
 }
 
+// addressLine is cleanField for address headers. The address follows the name, so
+// a long name could hide it. A line over the limit shows only whole addresses.
+func addressLine(value string, limit int) string {
+	line := cleanField(value, len(value))
+	short := truncate(line, limit)
+	if short == line {
+		return line
+	}
+	list, err := parseAddresses(value)
+	if err != nil {
+		return short + " [cut, addresses can be missing]"
+	}
+	out := "[names left out]"
+	for i, address := range list {
+		if len(out)+len(address) >= limit {
+			return fmt.Sprintf("%s [%d more addresses]", out, len(list)-i)
+		}
+		out += " " + address
+	}
+	return out
+}
+
 func truncate(value string, limit int) string {
 	if runes := []rune(value); len(runes) > limit {
 		return string(runes[:limit])

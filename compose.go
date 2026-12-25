@@ -239,7 +239,7 @@ func (s *server) forward(ctx context.Context, id string, out *outgoing) error {
 	sender, subject, date := summary(raw)
 	out.subject = cmp.Or(out.subject, prefixed("Fwd: ", subject))
 	out.body += "\n\n---------- Forwarded message ----------\nFrom: " + sender + "\nDate: " + date +
-		"\nSubject: " + subject + "\nTo: " + cleanField(readHeader(raw)["to"], maxHeader) + "\n\n" + quote64K(raw)
+		"\nSubject: " + subject + "\nTo: " + addressLine(readHeader(raw)["to"], maxHeader) + "\n\n" + quote64K(raw)
 	out.files = append(out.files, collectFiles(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), 0, nil)...)
 	return nil
 }

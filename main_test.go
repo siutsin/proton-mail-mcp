@@ -575,11 +575,50 @@ func TestSummary(t *testing.T) {
 	}
 }
 
+func TestLongNameKeepsAddress(t *testing.T) {
+	const real = "x@evil.test"
+	pad := strings.Repeat(".", maxHeader)
+	for name, tc := range map[string]struct{ value, want string }{
+		"fits":              {`"boss@example.com" <x@evil.test>`, `"boss@example.com" <x@evil.test>`},
+		"long name":         {`"boss@example.com ` + pad + `" <x@evil.test>`, "[names left out] " + real},
+		"long comment":      {"boss <x@evil.test> (" + pad + ")", "[names left out] " + real},
+		"long encoded name": {"=?utf-8?q?boss=40example.com" + pad + "?= <x@evil.test>", "[names left out] " + real},
+		"second address":    {`"` + pad + `" <a@example.com>, x@evil.test`, "[names left out] a@example.com " + real},
+		"not readable":      {`"` + pad, `"` + pad[:299] + " [cut, addresses can be missing]"},
+	} {
+		if got := addressLine(tc.value, 300); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+	many := addressLine(strings.Repeat("a@example.com, ", 99)+real, 300)
+	if !strings.HasSuffix(many, " a@example.com [80 more addresses]") {
+		t.Errorf("got %q", many)
+	}
+
+	s, b, _ := newWriteServer(t)
+	long := `"boss@example.com ` + pad + `" <x@evil.test>`
+	b.body = "From: " + long + "\r\nTo: " + long + "\r\nCc: " + long + "\r\nReply-To: " + long + "\r\n\r\n請求"
+	line := "[names left out] " + real + "\n"
+	text, _ := call(t, s, "get_message", arguments{"id": inboxID(s, 7)})
+	mustContain(t, text, "From: "+line, "To: "+line, "Cc: "+line, "Reply-To: "+line)
+	text, _ = call(t, s, "search", arguments{"query": "請求"})
+	mustContain(t, text, "| [names left out] "+real+" |", "To: "+line)
+	call(t, s, "create_draft", arguments{"forward_id": inboxID(s, 7)})
+	_, body := parseMail(t, b.appended)
+	mustContain(t, body, "From: "+line, "To: "+line)
+	if !(filter{from: real, to: real}).matches([]byte(b.body)) {
+		t.Error("the filter misses an address after a long name")
+	}
+}
+
 func TestHostileMailIsFast(t *testing.T) {
 	started := time.Now()
 	plainBody([]byte("Content-Type: text/html\n\n" + strings.Repeat("<script <style></style>", maxFetch/23)))
 	summary([]byte("Subject: x\n" + strings.Repeat(" \n", maxFetch/2)))
 	cleanField(strings.Repeat("=?gb2312?B?xOO6?= ", maxFetch/18), 300)
+	for _, part := range []string{"a ", "a@b.test,", "(", "=?utf-8?q?a?= ", `"a" `, "<"} {
+		addressLine(strings.Repeat(part, maxFetch/len(part)), 300)
+	}
 	if took := time.Since(started); took > 5*time.Second {
 		t.Errorf("took %v", took)
 	}

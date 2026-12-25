@@ -207,7 +207,7 @@ func (s *server) search(ctx context.Context, args arguments) (result, error) {
 	for _, row := range rows {
 		id := s.makeID(reference{row.uid, validity, folder})
 		from, subject, date := summary(row.literals[0])
-		to := cleanField(readHeader(row.literals[0])["to"], 300)
+		to := addressLine(readHeader(row.literals[0])["to"], 300)
 		res.ids = append(res.ids, id)
 		lines = append(lines, fmt.Sprintf("%s | %s | %s | %s | %d bytes | %s | To: %s", id, date, from, subject, row.size, row.state(), to))
 	}
@@ -240,7 +240,7 @@ func readHeader(raw []byte) map[string]string {
 
 func summary(raw []byte) (from, subject, date string) {
 	header := readHeader(raw)
-	return cleanField(header["from"], 300), cleanField(header["subject"], 300), cleanField(header["date"], 300)
+	return addressLine(header["from"], 300), cleanField(header["subject"], 300), cleanField(header["date"], 300)
 }
 
 func (s *server) getMessage(ctx context.Context, args arguments) (result, error) {
@@ -262,7 +262,7 @@ func (s *server) getMessage(ctx context.Context, args arguments) (result, error)
 	lines := []string{"From: " + from}
 	header := readHeader(raw)
 	for _, name := range []string{"To", "Cc", "Reply-To"} {
-		if value := cleanField(header[strings.ToLower(name)], maxHeader); value != "" {
+		if value := addressLine(header[strings.ToLower(name)], maxHeader); value != "" {
 			lines = append(lines, name+": "+value)
 		}
 	}

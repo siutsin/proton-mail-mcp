@@ -312,7 +312,7 @@ func (f filter) decodedQuery() bool {
 func (f filter) matches(raw []byte) bool {
 	header := readHeader(raw)
 	for name, want := range map[string]string{"from": f.from, "to": f.to, "subject": f.subject} {
-		if !strings.Contains(squash(cleanField(header[name], maxHeader)), squash(want)) {
+		if !strings.Contains(squash(cleanField(header[name], len(header[name]))), squash(want)) {
 			return false
 		}
 	}
