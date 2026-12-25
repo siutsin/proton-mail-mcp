@@ -4,11 +4,9 @@ GO_FILES := $(shell find . -name go.mod -o -name '*.go')
 DOCKERFILES := $(shell find . -name Dockerfile)
 
 .PHONY: lint-markdown
-lint-markdown: ## Check Markdown files with markdownlint
+lint-markdown: ## Check Markdown files with rumdl
 	@echo "Checking Markdown files..."
-	@command -v markdownlint >/dev/null 2>&1 || { echo "markdownlint is required; install it before running make test"; exit 1; }
-	@markdownlint "**/*.md" --ignore node_modules/
-	@echo "Markdown linting passed!"
+	@rumdl check --no-cache .
 
 .PHONY: lint-zizmor
 lint-zizmor: ## Run zizmor audit on workflows
@@ -16,11 +14,9 @@ lint-zizmor: ## Run zizmor audit on workflows
 	@zizmor --strict-collection --min-severity high .
 
 .PHONY: lint-yaml
-lint-yaml: ## Check YAML files with yamllint
+lint-yaml: ## Check YAML files with ryl
 	@echo "Checking YAML files..."
-	@command -v yamllint >/dev/null 2>&1 || { echo "yamllint is required; install it before running make test"; exit 1; }
-	@yamllint .github/workflows/
-	@echo "YAML linting passed!"
+	@ryl check --strict .
 
 .PHONY: lint-docker
 lint-docker: ## Check Dockerfiles with hadolint

@@ -1,0 +1,19 @@
+# ryl runs only the rules listed here.
+[lint.rules]
+anchors = "enable"
+braces = "enable"
+brackets = "enable"
+colons = "enable"
+commas = "enable"
+comments = { min-spaces-from-content = 1 }
+comments-indentation = "enable"
+document-start = { present = false }
+empty-lines = "enable"
+hyphens = "enable"
+indentation = { spaces = 2 }
+key-duplicates = "enable"
+line-length = { max = 160 }
+new-line-at-end-of-file = "enable"
+new-lines = "enable"
+trailing-spaces = "enable"
+truthy = { allowed-values = ["true", "false"], check-keys = false }
