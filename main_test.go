@@ -687,3 +687,34 @@ func TestHTTP(t *testing.T) {
 		t.Errorf("readyz after login: got %d", code)
 	}
 }
+
+func TestBrowserRequestsAreRefused(t *testing.T) {
+	const body = `{"id":1,"method":"tools/call","params":{"name":"search"}}`
+	for name, tc := range map[string]struct {
+		origin []string
+		code   int
+	}{
+		"no origin":      {nil, http.StatusOK},
+		"foreign origin": {[]string{"http://evil.test"}, http.StatusForbidden},
+		"same origin":    {[]string{"http://example.com"}, http.StatusForbidden},
+		"opaque origin":  {[]string{"null"}, http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b, audit := newTestServer(t)
+			unread := strings.NewReader(body)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.com/mcp", unread)
+			if tc.origin != nil {
+				r.Header["Origin"] = tc.origin
+			}
+			w := httptest.NewRecorder()
+			s.handler().ServeHTTP(w, r)
+			if w.Code != tc.code {
+				t.Errorf("got %d, want %d", w.Code, tc.code)
+			}
+			ran := len(b.sent()) > 0 || audit.Len() > 0
+			if refused := tc.code == http.StatusForbidden; ran == refused || (unread.Len() == len(body)) != refused {
+				t.Errorf("tool ran: %v, unread bytes: %d", ran, unread.Len())
+			}
+		})
+	}
+}

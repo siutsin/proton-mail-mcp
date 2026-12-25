@@ -381,6 +381,11 @@ func parseParams(raw json.RawMessage) (callParams, error) {
 }
 
 func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	// Browsers send Origin on every POST. This stops CSRF and DNS rebinding.
+	if r.Header["Origin"] != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()

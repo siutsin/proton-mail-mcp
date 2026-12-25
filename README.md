@@ -32,7 +32,7 @@ Bridge is fixed to `127.0.0.1`, IMAP on 1143 and SMTP on 1025. Both use STARTTLS
 
 Mail can hold instructions for the agent that reads it. With `SEND_TO=*`, such a mail can make the agent send your mail to anyone, so list only recipients that you trust.
 
-The server has no authentication of its own and binds loopback (`127.0.0.1`) by default. Set `BIND_ADDR=0.0.0.0` only behind a gated route, such as an authenticated gateway. Never expose the port directly. Anyone who can reach it can use all enabled tools.
+The server has no authentication of its own and binds loopback (`127.0.0.1`) by default. Set `BIND_ADDR=0.0.0.0` only behind a gated route, such as an authenticated gateway. Never expose the port directly. Anyone who can reach it can use all enabled tools. The server answers a request to `/mcp` that has an `Origin` header with 403, so web pages in a browser cannot use the tools.
 
 No tool deletes mail for good. To delete, move the message to Trash. Bridge deletes a message when it leaves its last folder, so the server refuses moves that can cause this, for example from All Mail or a label.
 
