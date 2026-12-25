@@ -53,23 +53,13 @@ type outgoing struct {
 
 func (o outgoing) recipients() []string { return slices.Concat(o.to, o.cc, o.bcc) }
 
-// parseAddresses returns the bare addresses of a header value. The names can
-// use any charset, so it does not decode them.
+// parseAddresses returns the bare addresses of a header value.
 func parseAddresses(value string) ([]string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil, nil
 	}
-	ascii := []byte(value)
-	for i, b := range ascii {
-		if b > '~' {
-			ascii[i] = '?'
-		}
-	}
-	parser := mail.AddressParser{WordDecoder: &mime.WordDecoder{
-		CharsetReader: func(_ string, r io.Reader) (io.Reader, error) { return r, nil },
-	}}
-	list, err := parser.ParseList(string(ascii))
+	list, err := parseAddressList(value)
 	if err != nil {
 		return nil, errAddress
 	}
@@ -81,6 +71,20 @@ func parseAddresses(value string) ([]string, error) {
 		out = append(out, item.Address)
 	}
 	return out, nil
+}
+
+// parseAddressList accepts names in any charset, so it does not decode them.
+func parseAddressList(value string) ([]*mail.Address, error) {
+	ascii := []byte(value)
+	for i, b := range ascii {
+		if b > '~' {
+			ascii[i] = '?'
+		}
+	}
+	parser := mail.AddressParser{WordDecoder: &mime.WordDecoder{
+		CharsetReader: func(_ string, r io.Reader) (io.Reader, error) { return r, nil },
+	}}
+	return parser.ParseList(string(ascii))
 }
 
 // parseSendTo reads the allowed recipients: addresses, @domain entries or "*".
@@ -239,7 +243,7 @@ func (s *server) forward(ctx context.Context, id string, out *outgoing) error {
 	sender, subject, date := summary(raw)
 	out.subject = cmp.Or(out.subject, prefixed("Fwd: ", subject))
 	out.body += "\n\n---------- Forwarded message ----------\nFrom: " + sender + "\nDate: " + date +
-		"\nSubject: " + subject + "\nTo: " + addressLine(readHeader(raw)["to"], maxHeader) + "\n\n" + quote64K(raw)
+		"\nSubject: " + subject + "\nTo: " + addressHeader(raw, "to", maxHeader) + "\n\n" + quote64K(raw)
 	out.files = append(out.files, collectFiles(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), 0, nil)...)
 	return nil
 }

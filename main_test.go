@@ -580,34 +580,51 @@ func TestLongNameKeepsAddress(t *testing.T) {
 	pad := strings.Repeat(".", maxHeader)
 	for name, tc := range map[string]struct{ value, want string }{
 		"fits":              {`"boss@example.com" <x@evil.test>`, `"boss@example.com" <x@evil.test>`},
-		"long name":         {`"boss@example.com ` + pad + `" <x@evil.test>`, "[names left out] " + real},
-		"long comment":      {"boss <x@evil.test> (" + pad + ")", "[names left out] " + real},
-		"long encoded name": {"=?utf-8?q?boss=40example.com" + pad + "?= <x@evil.test>", "[names left out] " + real},
-		"second address":    {`"` + pad + `" <a@example.com>, x@evil.test`, "[names left out] a@example.com " + real},
-		"not readable":      {`"` + pad, `"` + pad[:299] + " [cut, addresses can be missing]"},
+		"long name":         {`"boss@example.com ` + pad + `" <x@evil.test>`, "[names left out] <" + real + ">"},
+		"long comment":      {"boss <x@evil.test> (" + pad + ")", "[names left out] <" + real + ">"},
+		"long encoded name": {"=?utf-8?q?boss=40example.com" + pad + "?= <x@evil.test>", "[names left out] <" + real + ">"},
+		"second address":    {`"` + pad + `" <a@example.com>, x@evil.test`, "[names left out] <a@example.com> <" + real + ">"},
+		"underscore domain": {`"boss@example.com ` + pad + `" <x@mail_1.evil.test>`, "[names left out] <x@mail_1.evil.test>"},
+		"non-ASCII domain":  {`"boss@example.com ` + pad + `" <x@é.test>`, "[names left out] <x@??.test>"},
+		"quoted local part": {`"` + pad + `" <"boss@example.com "@evil.test>`, `[names left out] <"boss@example.com "@evil.test>`},
+		"not readable":      {`"boss@example.com ` + pad, noAddress},
 	} {
 		if got := addressLine(tc.value, 300); got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}
 	many := addressLine(strings.Repeat("a@example.com, ", 99)+real, 300)
-	if !strings.HasSuffix(many, " a@example.com [80 more addresses]") {
+	if !strings.HasSuffix(many, " <a@example.com> [83 more addresses]") {
 		t.Errorf("got %q", many)
 	}
 
 	s, b, _ := newWriteServer(t)
 	long := `"boss@example.com ` + pad + `" <x@evil.test>`
 	b.body = "From: " + long + "\r\nTo: " + long + "\r\nCc: " + long + "\r\nReply-To: " + long + "\r\n\r\n請求"
-	line := "[names left out] " + real + "\n"
+	line := "[names left out] <" + real + ">\n"
 	text, _ := call(t, s, "get_message", arguments{"id": inboxID(s, 7)})
 	mustContain(t, text, "From: "+line, "To: "+line, "Cc: "+line, "Reply-To: "+line)
 	text, _ = call(t, s, "search", arguments{"query": "請求"})
-	mustContain(t, text, "| [names left out] "+real+" |", "To: "+line)
+	mustContain(t, text, "| [names left out] <"+real+"> |", "To: "+line)
 	call(t, s, "create_draft", arguments{"forward_id": inboxID(s, 7)})
 	_, body := parseMail(t, b.appended)
 	mustContain(t, body, "From: "+line, "To: "+line)
 	if !(filter{from: real, to: real}).matches([]byte(b.body)) {
 		t.Error("the filter misses an address after a long name")
+	}
+}
+
+func TestCutHeaderShowsNoName(t *testing.T) {
+	name, spaces := `From: "boss@example.com"`, strings.Repeat(" ", maxPeek)
+	for raw, want := range map[string]string{
+		"Subject: a\r\n" + (name + spaces)[:maxPeek]:                    noAddress,
+		"Subject: a\r\n" + name + "\r\n" + spaces:                       noAddress,
+		name + " <x@evil.test>\r\nSubject: a" + spaces:                  `"boss@example.com" <x@evil.test>`,
+		name + " <x@evil.test>\r\n\r\n" + spaces + "\r\nFrom: the body": `"boss@example.com" <x@evil.test>`,
+	} {
+		if from, _, _ := summary([]byte(raw)); from != want {
+			t.Errorf("%.40q: got %.60q, want %q", raw, from, want)
+		}
 	}
 }
 

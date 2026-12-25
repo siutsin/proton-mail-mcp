@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"mime"
+	"net/mail"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,6 +26,9 @@ const (
 	maxStructure   = 64 << 10
 	maxAttachments = 50
 	maxHeader      = 4000 // Characters of one address header.
+
+	maxPeek   = 16 << 10 // The byte limit in headerPeek.
+	noAddress = "[address cannot be read]"
 )
 
 var (
@@ -35,6 +39,7 @@ var (
 	boundaryRE = regexp.MustCompile(`(?i);\s*boundary\s*=\s*(?:"([^"]*)"|([^\s;]+))`)
 	charsetRE  = regexp.MustCompile(`(?i);\s*charset\s*=\s*(?:"([^"]*)"|([^\s;]+))`)
 	wordRE     = regexp.MustCompile(`=\?([^?\s]+)\?([bBqQ])\?([^?]*)\?=`)
+	lastKeyRE  = regexp.MustCompile(`(?:^|\n)([A-Za-z-]+)[ \t]*:[^\n]*(?:\n[ \t][^\n]*)*\n?$`)
 	tokenRE    = regexp.MustCompile(`"(?:\\.|[^"\\])*"|[()]|[^\s()"]+`)
 )
 
@@ -116,20 +121,42 @@ func cleanField(value string, limit int) string {
 	return truncate(strings.Join(strings.Fields(value), " "), limit)
 }
 
+// addressHeader returns an address header for display.
+func addressHeader(raw []byte, key string, limit int) string {
+	if cutHeader(raw) == key {
+		return noAddress
+	}
+	return addressLine(readHeader(raw)[key], limit)
+}
+
+// cutHeader names the header that the fetch limit cut, if there is one. Its
+// address can be in the missing part.
+func cutHeader(raw []byte) string {
+	if len(raw) < maxPeek {
+		return ""
+	}
+	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	m := lastKeyRE.FindSubmatch(raw)
+	if m == nil || bytes.Contains(raw, []byte("\n\n")) {
+		return ""
+	}
+	return strings.ToLower(string(m[1]))
+}
+
 // addressLine is cleanField for address headers. The address follows the name, so
 // a long name could hide it. A line over the limit shows only whole addresses.
 func addressLine(value string, limit int) string {
 	line := cleanField(value, len(value))
-	short := truncate(line, limit)
-	if short == line {
+	if truncate(line, limit) == line {
 		return line
 	}
-	list, err := parseAddresses(value)
+	list, err := parseAddressList(value)
 	if err != nil {
-		return short + " [cut, addresses can be missing]"
+		return noAddress
 	}
 	out := "[names left out]"
-	for i, address := range list {
+	for i, item := range list {
+		address := (&mail.Address{Address: item.Address}).String()
 		if len(out)+len(address) >= limit {
 			return fmt.Sprintf("%s [%d more addresses]", out, len(list)-i)
 		}
