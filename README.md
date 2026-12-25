@@ -19,9 +19,10 @@ Bridge needs a one-time interactive sign-in. State lives in `HOME` (`/data` in t
 1. Start the bridge image with `setup-only sleep infinity`.
 2. Exec into the container and run `bridge --cli`.
 3. Sign in with the Proton account and complete two-factor authentication if asked.
-4. Run `info` in the CLI. Note the IMAP username, Bridge password and certificate fingerprint it shows. These are for this server, not the Proton account password.
-5. Stop the setup container. Start Bridge with `--noninteractive` on the same volume.
-6. Set the three values from step 4 as the required variables below.
+4. Run `info` in the CLI. Note the IMAP username and Bridge password it shows. These are for this server, not the Proton account password.
+5. In the CLI, run `cert export` with path `/tmp`. In the container, run `openssl x509 -in /tmp/cert.pem -noout -fingerprint -sha256`. Note the value after `=`. Then run `rm /tmp/*.pem`. The export also writes the private key.
+6. Stop the setup container. Start Bridge with `--noninteractive` on the same volume.
+7. Set the three values from steps 4 and 5 as the required variables below.
 
 The entrypoint creates a passphrase-free GPG key and `pass` store on first start. The volume alone can unlock the mailbox. Protect it like the mailbox, including in backups.
 
