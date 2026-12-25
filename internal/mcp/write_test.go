@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"context"
@@ -12,12 +12,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/siutsin/proton-mail-mcp/internal/message"
 )
 
 // newWriteServer turns on every tool.
-func newWriteServer(t *testing.T) (*server, *fakeBridge, func() string) {
+func newWriteServer(t *testing.T) (*Server, *fakeBridge, func() string) {
 	s, b, audit := newTestServer(t)
-	s.cfg.write, s.cfg.sendTo, s.cfg.fromName = true, []string{"@example.com", "one@friend.test"}, "名 A"
+	s.cfg.Write, s.cfg.SendTo, s.cfg.FromName = true, []string{"@example.com", "one@friend.test"}, "名 A"
 	s.list, s.tools = s.enabledTools()
 	return s, b, audit.String
 }
@@ -55,7 +57,7 @@ func TestToolListMatchesTools(t *testing.T) {
 			}
 		}
 	}
-	s.cfg.sendTo = nil
+	s.cfg.SendTo = nil
 	if _, tools := s.enabledTools(); tools["send_message"] != nil || tools["create_draft"] == nil {
 		t.Error("WRITE alone must not send")
 	}
@@ -63,12 +65,12 @@ func TestToolListMatchesTools(t *testing.T) {
 
 func TestOrganise(t *testing.T) {
 	const label = "Labels/重要"
-	in := func(folder string) func(*server) []any {
-		return func(s *server) []any { return strs(s.makeID(reference{7, 5, folder})) }
+	in := func(folder string) func(*Server) []any {
+		return func(s *Server) []any { return strs(s.makeID(reference{7, 5, folder})) }
 	}
 	for name, tc := range map[string]struct {
 		tool string
-		ids  func(*server) []any
+		ids  func(*Server) []any
 		args arguments
 		want []string // Commands after the ids are checked.
 	}{
@@ -100,14 +102,14 @@ func TestOrganise(t *testing.T) {
 }
 
 func TestRefusedChanges(t *testing.T) {
-	move := func(from, to string) (string, func(*server) arguments) {
-		return "move_messages", func(s *server) arguments {
+	move := func(from, to string) (string, func(*Server) arguments) {
+		return "move_messages", func(s *Server) arguments {
 			return arguments{"ids": strs(s.makeID(reference{7, 5, from})), "folder": to}
 		}
 	}
 	type refusal struct {
 		tool string
-		args func(*server) arguments
+		args func(*Server) arguments
 		set  func(*fakeBridge)
 		want string
 	}
@@ -135,7 +137,7 @@ func TestRefusedChanges(t *testing.T) {
 	tool, toTrash := move(inbox, trash)
 	cases["already in Trash"] = refusal{tool, toTrash, func(b *fakeBridge) { b.trash = "seven" }, "already in Trash"}
 	cases["no internal id"] = refusal{tool, toTrash, func(b *fakeBridge) { b.noID = true }, "Bridge gave no id"}
-	cases["one of two without an internal id"] = refusal{tool, func(s *server) arguments {
+	cases["one of two without an internal id"] = refusal{tool, func(s *Server) arguments {
 		return arguments{"ids": strs(inboxID(s, 7), inboxID(s, 8)), "folder": trash}
 	}, nil, "Bridge gave no id"}
 	cases["uid gone after the Trash check"] = refusal{tool, toTrash, func(b *fakeBridge) {
@@ -145,31 +147,31 @@ func TestRefusedChanges(t *testing.T) {
 			}
 		}
 	}, "message moved, search again"}
-	cases["too many ids"] = refusal{"mark_messages", func(s *server) arguments {
+	cases["too many ids"] = refusal{"mark_messages", func(s *Server) arguments {
 		return arguments{"read": true, "ids": slices.Repeat(strs(inboxID(s, 7)), maxIDs+1)}
 	}, nil, "at most 50"}
 	cases["uid gone"] = refusal{tool, toTrash, func(b *fakeBridge) { b.uids = "8" }, "message moved, search again"}
 	cases["folder recreated"] = refusal{tool, toTrash, func(b *fakeBridge) { b.validity = 6 }, "message moved, search again"}
-	cases["two folders"] = refusal{"mark_messages", func(s *server) arguments {
+	cases["two folders"] = refusal{"mark_messages", func(s *Server) arguments {
 		return arguments{"read": true, "ids": strs(inboxID(s, 7), s.makeID(reference{8, 5, "Sent"}))}
 	}, nil, "one folder at a time"}
 	for tool, args := range map[string]arguments{
 		"move_messages": {"folder": trash}, "label_messages": {"label": "Labels/a", "remove": true}, "mark_messages": {"read": true},
 	} {
 		args["ids"] = "old.id"
-		cases["old id: "+tool] = refusal{tool, func(*server) arguments { return args }, nil, "id not valid, search again"}
+		cases["old id: "+tool] = refusal{tool, func(*Server) arguments { return args }, nil, "id not valid, search again"}
 	}
-	cases["no change"] = refusal{"mark_messages", func(s *server) arguments { return arguments{"ids": strs(inboxID(s, 7))} }, nil, "invalid request"}
-	cases["unlabel from inbox"] = refusal{"label_messages", func(s *server) arguments {
+	cases["no change"] = refusal{"mark_messages", func(s *Server) arguments { return arguments{"ids": strs(inboxID(s, 7))} }, nil, "invalid request"}
+	cases["unlabel from inbox"] = refusal{"label_messages", func(s *Server) arguments {
 		return arguments{"ids": strs(inboxID(s, 7)), "label": "Labels/a", "remove": true}
 	}, nil, "use ids from a search in that label"}
-	cases["label is a folder"] = refusal{"label_messages", func(s *server) arguments {
+	cases["label is a folder"] = refusal{"label_messages", func(s *Server) arguments {
 		return arguments{"ids": strs(inboxID(s, 7)), "label": trash}
 	}, nil, "must be under Labels/"}
-	cases["system folder"] = refusal{"rename_folder", func(*server) arguments {
+	cases["system folder"] = refusal{"rename_folder", func(*Server) arguments {
 		return arguments{"name": trash, "new_name": "Folders/a"}
 	}, nil, "a folder cannot become a label"}
-	cases["newline in name"] = refusal{"create_folder", func(*server) arguments {
+	cases["newline in name"] = refusal{"create_folder", func(*Server) arguments {
 		return arguments{"name": "Folders/a\r\nx LOGOUT"}
 	}, nil, "must be under Folders/ or Labels/"}
 	for name, tc := range cases {
@@ -258,22 +260,22 @@ func TestGetAttachment(t *testing.T) {
 	if strings.Contains(strings.Join(b.sent()[before:], "\n"), "BODY.PEEK") {
 		t.Error("downloaded a large attachment")
 	}
-	if data := (attachment{encoding: "base64"}).decode(nil); data == nil {
+	if data := (message.Attachment{Encoding: "base64"}).Decode(nil); data == nil {
 		t.Error("an empty file must not become null in JSON")
 	}
 
 	png := "\x89PNG\r\n\x1a\n"
 	for name, tc := range map[string]struct {
-		a          attachment
+		a          message.Attachment
 		raw        string
 		text, kind string
 	}{
-		"text":        {attachment{contentType: "text/csv", encoding: "quoted-printable", charset: "gb2312"}, "=C4=E3=\r\n=BA=C3\r\n", "你好", ""},
-		"wrong label": {attachment{contentType: "text/plain", encoding: "BASE64"}, base64.StdEncoding.EncodeToString([]byte(png)), "untrusted too", "image"},
-		"bad charset": {attachment{contentType: "text/plain", charset: "x-none"}, "a", "untrusted too", "resource"},
-		"not a png":   {attachment{contentType: "image/png"}, "a", "untrusted too", "resource"},
+		"text":        {message.Attachment{ContentType: "text/csv", Encoding: "quoted-printable", Charset: "gb2312"}, "=C4=E3=\r\n=BA=C3\r\n", "你好", ""},
+		"wrong label": {message.Attachment{ContentType: "text/plain", Encoding: "BASE64"}, base64.StdEncoding.EncodeToString([]byte(png)), "untrusted too", "image"},
+		"bad charset": {message.Attachment{ContentType: "text/plain", Charset: "x-none"}, "a", "untrusted too", "resource"},
+		"not a png":   {message.Attachment{ContentType: "image/png"}, "a", "untrusted too", "resource"},
 	} {
-		text, content := tc.a.present(tc.a.decode([]byte(tc.raw)), "attachment://x/1")
+		text, content := present(tc.a, tc.a.Decode([]byte(tc.raw)), "attachment://x/1")
 		mustContain(t, text, "UNTRUSTED", tc.text)
 		if (content == nil) != (tc.kind == "") || content != nil && content.Type != tc.kind {
 			t.Errorf("%s: got %+v", name, content)
@@ -304,11 +306,11 @@ func TestParseAddresses(t *testing.T) {
 }
 
 func TestSendTo(t *testing.T) {
-	list, err := parseSendTo(" Me@Example.com, @friend.test,")
+	list, err := ParseSendTo(" Me@Example.com, @friend.test,")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := newServer(config{sendTo: list}, nil)
+	s := New(Config{SendTo: list}, nil)
 	for address, want := range map[string]bool{
 		"me@example.COM": true, "x@Friend.test": true, "you@example.com": false,
 		"x@sub.friend.test": false, "x@notfriend.test": false, "x@friend.test.evil": false,
@@ -318,7 +320,7 @@ func TestSendTo(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"example.com", "@", "a@b.test;c@d.test", "**"} {
-		if _, err := parseSendTo(bad); err == nil {
+		if _, err := ParseSendTo(bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
@@ -335,7 +337,7 @@ func parseMail(t *testing.T, raw string) (mail.Header, string) {
 			t.Errorf("bad line %.60q", line)
 		}
 	}
-	return m.Header, plainBody([]byte(raw))
+	return m.Header, message.PlainBody([]byte(raw))
 }
 
 func TestSendMessage(t *testing.T) {
@@ -349,27 +351,27 @@ func TestSendMessage(t *testing.T) {
 		t.Fatalf("%s\n%s", text, audit())
 	}
 	mustContain(t, text, "To: x@example.com, One@friend.test", "Bcc: hidden@example.com", "Attachments: 1")
-	envelope, message, _ := strings.Cut(b.smtp(), "DATA\r\n")
+	envelope, data, _ := strings.Cut(b.smtp(), "DATA\r\n")
 	mustContain(t, envelope, "MAIL FROM:<a@example.com>", "RCPT TO:<x@example.com>", "RCPT TO:<One@friend.test>", "RCPT TO:<hidden@example.com>")
 	if strings.Count(envelope, "RCPT") != 3 {
 		t.Errorf("got %s", envelope)
 	}
-	if strings.Contains(message, "hidden") {
+	if strings.Contains(data, "hidden") {
 		t.Error("the message shows the bcc")
 	}
-	message = strings.ReplaceAll(message[:strings.Index(message, "\r\n.\r\n")+2], "\r\n..", "\r\n.")
-	header, body := parseMail(t, message)
-	if got := cleanField(header.Get("Subject"), 300); !strings.HasPrefix(got, "請求書 長長") || header.Get("Bcc") != "" {
+	data = strings.ReplaceAll(data[:strings.Index(data, "\r\n.\r\n")+2], "\r\n..", "\r\n.")
+	header, body := parseMail(t, data)
+	if got := message.CleanField(header.Get("Subject"), 300); !strings.HasPrefix(got, "請求書 長長") || header.Get("Bcc") != "" {
 		t.Errorf("got subject %q", got)
 	}
-	if got := cleanField(header.Get("From"), 300); got != `名 A <a@example.com>` {
+	if got := message.CleanField(header.Get("From"), 300); got != `名 A <a@example.com>` {
 		t.Errorf("got from %q", got)
 	}
 	if body != "你好\n.\nend" {
 		t.Errorf("got body %q", body)
 	}
-	files := collectFiles([]byte(strings.ReplaceAll(message, "\r\n", "\n")), 0, nil)
-	if len(files) != 1 || files[0].name != "報告.pdf" || files[0].contentType != "text/csv; charset=big5; name*=utf-8''%E5%A0%B1%E5%91%8A.pdf" || string(files[0].data) != "%PDF-" {
+	files := message.Files([]byte(data))
+	if len(files) != 1 || files[0].Name != "報告.pdf" || files[0].ContentType != "text/csv; charset=big5; name*=utf-8''%E5%A0%B1%E5%91%8A.pdf" || string(files[0].Data) != "%PDF-" {
 		t.Errorf("got %+v", files)
 	}
 	if strings.Contains(audit(), "example.com") || !strings.Contains(audit(), shortHash("x@example.com")) {
@@ -406,7 +408,7 @@ func TestSendFailures(t *testing.T) {
 			s, b, audit := newWriteServer(t)
 			b.fail, b.hangup = tc.fail, tc.hangup
 			if tc.pin {
-				s.cfg.fingerprint = make([]byte, sha256.Size)
+				s.cfg.Fingerprint = make([]byte, sha256.Size)
 			}
 			text, _ := call(t, s, "send_message", tc.args)
 			mustContain(t, text, tc.want)
@@ -426,8 +428,8 @@ func TestSendFailures(t *testing.T) {
 // fileText returns the name and content of each attachment.
 func fileText(raw string) string {
 	var out string
-	for _, f := range collectFiles([]byte(strings.ReplaceAll(raw, "\r\n", "\n")), 0, nil) {
-		out += f.name + ": " + string(f.data)
+	for _, f := range message.Files([]byte(raw)) {
+		out += f.Name + ": " + string(f.Data)
 	}
 	return out
 }

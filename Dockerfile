@@ -7,6 +7,7 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
+COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath \
       -ldflags="-s -w -X main.version=$UPSTREAM_REF" -o /out/proton-mail-mcp ./cmd/proton-mail-mcp
 

@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"bytes"
@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/siutsin/proton-mail-mcp/internal/message"
 )
 
 const (
@@ -39,19 +41,17 @@ var (
 	errUnknown  = userError("send result unknown, check Sent before a retry")
 )
 
-type file struct {
-	name, contentType string
-	data              []byte
-}
-
 type outgoing struct {
 	to, cc, bcc           []string
 	subject, body         string
 	inReplyTo, references string
-	files                 []file
+	files                 []message.File
 }
 
 func (o outgoing) recipients() []string { return slices.Concat(o.to, o.cc, o.bcc) }
+
+// ValidAddress reports if the value is a plain address such as a@example.com.
+func ValidAddress(value string) bool { return addressRE.MatchString(value) }
 
 // parseAddresses returns the bare addresses of a header value.
 func parseAddresses(value string) ([]string, error) {
@@ -59,13 +59,13 @@ func parseAddresses(value string) ([]string, error) {
 	if value == "" {
 		return nil, nil
 	}
-	list, err := parseAddressList(value)
+	list, err := message.ParseAddressList(value)
 	if err != nil {
 		return nil, errAddress
 	}
 	var out []string
 	for _, item := range list {
-		if !addressRE.MatchString(item.Address) {
+		if !ValidAddress(item.Address) {
 			return nil, errAddress
 		}
 		out = append(out, item.Address)
@@ -73,22 +73,8 @@ func parseAddresses(value string) ([]string, error) {
 	return out, nil
 }
 
-// parseAddressList accepts names in any charset, so it does not decode them.
-func parseAddressList(value string) ([]*mail.Address, error) {
-	ascii := []byte(value)
-	for i, b := range ascii {
-		if b > '~' {
-			ascii[i] = '?'
-		}
-	}
-	parser := mail.AddressParser{WordDecoder: &mime.WordDecoder{
-		CharsetReader: func(_ string, r io.Reader) (io.Reader, error) { return r, nil },
-	}}
-	return parser.ParseList(string(ascii))
-}
-
-// parseSendTo reads the allowed recipients: addresses, @domain entries or "*".
-func parseSendTo(value string) ([]string, error) {
+// ParseSendTo reads the allowed recipients: addresses, @domain entries or "*".
+func ParseSendTo(value string) ([]string, error) {
 	var out []string
 	for entry := range strings.SplitSeq(value, ",") {
 		entry = strings.ToLower(strings.TrimSpace(entry))
@@ -103,9 +89,9 @@ func parseSendTo(value string) ([]string, error) {
 	return out, nil
 }
 
-func (s *server) allowed(address string) bool {
+func (s *Server) allowed(address string) bool {
 	address = strings.ToLower(address)
-	return slices.ContainsFunc(s.cfg.sendTo, func(entry string) bool {
+	return slices.ContainsFunc(s.cfg.SendTo, func(entry string) bool {
 		return entry == "*" || entry == address || entry[0] == '@' && strings.HasSuffix(address, entry)
 	})
 }
@@ -123,8 +109,8 @@ func without(list []string, drop ...string) []string {
 }
 
 // compose reads the arguments that create_draft and send_message share.
-func (s *server) compose(ctx context.Context, args arguments) (outgoing, error) {
-	out := outgoing{subject: cleanField(args.text("subject"), 500), body: args.text("body")}
+func (s *Server) compose(ctx context.Context, args arguments) (outgoing, error) {
+	out := outgoing{subject: message.CleanField(args.text("subject"), 500), body: args.text("body")}
 	var err error
 	for key, list := range map[string]*[]string{"to": &out.to, "cc": &out.cc, "bcc": &out.bcc} {
 		if *list, err = parseAddresses(strings.Join(args.list(key), ", ")); err != nil {
@@ -160,7 +146,7 @@ func (s *server) compose(ctx context.Context, args arguments) (outgoing, error) 
 }
 
 // original reads the message that a reply or a forward refers to.
-func (s *server) original(ctx context.Context, id, section string) (fetched, error) {
+func (s *Server) original(ctx context.Context, id, section string) (fetched, error) {
 	imap, uids, err := s.openIDs(ctx, []string{id}, false)
 	if err != nil {
 		return fetched{}, err
@@ -182,7 +168,7 @@ func (s *server) original(ctx context.Context, id, section string) (fetched, err
 	return rows[0], nil
 }
 
-func (s *server) reply(ctx context.Context, id string, all bool, out *outgoing) error {
+func (s *Server) reply(ctx context.Context, id string, all bool, out *outgoing) error {
 	row, err := s.original(ctx, id, wholeMessage)
 	if err != nil {
 		return err
@@ -192,7 +178,7 @@ func (s *server) reply(ctx context.Context, id string, all bool, out *outgoing) 
 		return userError("cannot reply to a draft")
 	}
 	raw := row.literals[0]
-	header := readHeader(raw)
+	header := message.Header(raw)
 	if len(out.to) == 0 {
 		if out.to, err = s.replyTarget(header); err != nil {
 			return err
@@ -204,11 +190,11 @@ func (s *server) reply(ctx context.Context, id string, all bool, out *outgoing) 
 		if toErr != nil || ccErr != nil {
 			return userError("cannot read all recipients, reply without reply_all and give to and cc")
 		}
-		out.cc = without(slices.Concat(out.cc, to, cc), s.cfg.user)
+		out.cc = without(slices.Concat(out.cc, to, cc), s.cfg.User)
 	}
 	out.inReplyTo = strings.Join(messageIDs(header["message-id"], 1), " ")
 	out.references = strings.Join(append(messageIDs(header["references"], 20), messageIDs(header["message-id"], 1)...), " ")
-	sender, subject, date := summary(raw)
+	sender, subject, date := message.Summary(raw)
 	out.subject = cmp.Or(out.subject, prefixed("Re: ", subject))
 	quoted := strings.ReplaceAll(quote64K(raw), "\n", "\n> ")
 	out.body += "\n\nOn " + date + ", " + sender + " wrote:\n> " + quoted
@@ -217,9 +203,9 @@ func (s *server) reply(ctx context.Context, id string, all bool, out *outgoing) 
 
 // replyTarget returns Reply-To, or else From. A reply to sent mail goes to the
 // same people.
-func (s *server) replyTarget(header map[string]string) ([]string, error) {
+func (s *Server) replyTarget(header map[string]string) ([]string, error) {
 	from, fromErr := parseAddresses(header["from"])
-	own := len(from) > 0 && len(without(from, s.cfg.user)) == 0
+	own := len(from) > 0 && len(without(from, s.cfg.User)) == 0
 	key := "reply-to"
 	if own {
 		key = "to"
@@ -234,22 +220,22 @@ func (s *server) replyTarget(header map[string]string) ([]string, error) {
 	return target, nil
 }
 
-func (s *server) forward(ctx context.Context, id string, out *outgoing) error {
+func (s *Server) forward(ctx context.Context, id string, out *outgoing) error {
 	row, err := s.original(ctx, id, "[]")
 	if err != nil {
 		return err
 	}
 	raw := row.literals[0]
-	sender, subject, date := summary(raw)
+	sender, subject, date := message.Summary(raw)
 	out.subject = cmp.Or(out.subject, prefixed("Fwd: ", subject))
 	out.body += "\n\n---------- Forwarded message ----------\nFrom: " + sender + "\nDate: " + date +
-		"\nSubject: " + subject + "\nTo: " + addressHeader(raw, "to", maxHeader) + "\n\n" + quote64K(raw)
-	out.files = append(out.files, collectFiles(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), 0, nil)...)
+		"\nSubject: " + subject + "\nTo: " + message.AddressHeader(raw, "to", maxHeader) + "\n\n" + quote64K(raw)
+	out.files = append(out.files, message.Files(raw)...)
 	return nil
 }
 
 func quote64K(raw []byte) string {
-	body := strings.TrimSpace(plainBody(raw))
+	body := strings.TrimSpace(message.PlainBody(raw))
 	if len(body) > maxQuote {
 		body = strings.ToValidUTF8(body[:maxQuote], "") + "\n[truncated]"
 	}
@@ -282,7 +268,7 @@ func addressList(list []string) string {
 }
 
 // build returns the message as RFC 5322 text. Bcc is not in it.
-func (s *server) build(o outgoing) ([]byte, error) {
+func (s *Server) build(o outgoing) ([]byte, error) {
 	var out bytes.Buffer
 	line := func(name, value string) {
 		if value != "" {
@@ -291,12 +277,12 @@ func (s *server) build(o outgoing) ([]byte, error) {
 	}
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // crypto/rand.Read never returns an error.
-	line("From", (&mail.Address{Name: s.cfg.fromName, Address: s.cfg.user}).String())
+	line("From", (&mail.Address{Name: s.cfg.FromName, Address: s.cfg.User}).String())
 	line("To", addressList(o.to))
 	line("Cc", addressList(o.cc))
 	line("Subject", strings.ReplaceAll(mime.BEncoding.Encode("utf-8", o.subject), "?= =?", "?=\r\n =?"))
 	line("Date", time.Now().UTC().Format(time.RFC1123Z))
-	line("Message-ID", "<"+hex.EncodeToString(id)+s.cfg.user[strings.LastIndex(s.cfg.user, "@"):]+">")
+	line("Message-ID", "<"+hex.EncodeToString(id)+s.cfg.User[strings.LastIndex(s.cfg.User, "@"):]+">")
 	line("In-Reply-To", o.inReplyTo)
 	line("References", strings.ReplaceAll(o.references, " ", "\r\n "))
 	line("MIME-Version", "1.0")
@@ -339,9 +325,9 @@ func writeText(w io.Writer, body string) error {
 	return qp.Close()
 }
 
-func writeFile(parts *multipart.Writer, f file) error {
-	media, params := parseMedia(f.contentType)
-	fields := map[string]string{"name": f.name}
+func writeFile(parts *multipart.Writer, f message.File) error {
+	media, params := message.ParseMedia(f.ContentType)
+	fields := map[string]string{"name": f.Name}
 	if params["charset"] != "" {
 		fields["charset"] = params["charset"]
 	}
@@ -351,7 +337,7 @@ func writeFile(parts *multipart.Writer, f file) error {
 	}
 	w, err := parts.CreatePart(textproto.MIMEHeader{
 		"Content-Type":              {cmp.Or(contentType, "application/octet-stream")},
-		"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": f.name})},
+		"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": f.Name})},
 		"Content-Transfer-Encoding": {"base64"},
 	})
 	if err != nil {
@@ -359,7 +345,7 @@ func writeFile(parts *multipart.Writer, f file) error {
 	}
 	const width = 57 // Bytes in a line of 76 characters.
 	line := make([]byte, 0, 78)
-	for chunk := range slices.Chunk(f.data, width) {
+	for chunk := range slices.Chunk(f.Data, width) {
 		line = append(base64.StdEncoding.AppendEncode(line[:0], chunk), "\r\n"...)
 		if _, err := w.Write(line); err != nil {
 			return err
@@ -368,7 +354,7 @@ func writeFile(parts *multipart.Writer, f file) error {
 	return nil
 }
 
-func (s *server) createDraft(ctx context.Context, args arguments) (result, error) {
+func (s *Server) createDraft(ctx context.Context, args arguments) (result, error) {
 	if len(args.list("bcc")) > 0 {
 		return result{}, userError("drafts take no bcc")
 	}
@@ -390,7 +376,7 @@ func (s *server) createDraft(ctx context.Context, args arguments) (result, error
 	return res, imap.appendDraft(message)
 }
 
-func (s *server) sendMessage(ctx context.Context, args arguments) (result, error) {
+func (s *Server) sendMessage(ctx context.Context, args arguments) (result, error) {
 	out, err := s.compose(ctx, args)
 	res := result{recipients: out.recipients(), n: 1}
 	if err != nil {
@@ -422,9 +408,9 @@ func describe(o outgoing) string {
 
 // smtp gives the message to Bridge. Its errors hold no server text, because
 // that text can hold addresses.
-func (s *server) smtp(ctx context.Context, to []string, message []byte) error {
+func (s *Server) smtp(ctx context.Context, to []string, message []byte) error {
 	dialer := net.Dialer{Timeout: 30 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", s.cfg.smtpAddr)
+	conn, err := dialer.DialContext(ctx, "tcp", s.cfg.SMTPAddr)
 	if err != nil {
 		return err
 	}
@@ -442,10 +428,10 @@ func (s *server) smtp(ctx context.Context, to []string, message []byte) error {
 	if err = client.StartTLS(s.cfg.tls()); err != nil {
 		return smtpError(err)
 	}
-	if err = client.Auth(smtp.PlainAuth("", s.cfg.user, s.cfg.password, host)); err != nil {
+	if err = client.Auth(smtp.PlainAuth("", s.cfg.User, s.cfg.Password, host)); err != nil {
 		return smtpError(err)
 	}
-	if err = client.Mail(s.cfg.user); err != nil {
+	if err = client.Mail(s.cfg.User); err != nil {
 		return smtpError(err)
 	}
 	for _, address := range to {

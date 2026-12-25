@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"bytes"
@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/siutsin/proton-mail-mcp/internal/message"
 )
 
 const readTools = `
@@ -84,7 +86,7 @@ const sendTools = `,
 type toolFunc func(context.Context, arguments) (result, error)
 
 // enabledTools returns the tool list for clients and the tools by name.
-func (s *server) enabledTools() (json.RawMessage, map[string]toolFunc) {
+func (s *Server) enabledTools() (json.RawMessage, map[string]toolFunc) {
 	list, tools := readTools, map[string]toolFunc{
 		"list_folders":            s.listFolders,
 		"search":                  s.search,
@@ -92,7 +94,7 @@ func (s *server) enabledTools() (json.RawMessage, map[string]toolFunc) {
 		"get_attachment_metadata": s.attachmentMetadata,
 		"get_attachment":          s.getAttachment,
 	}
-	if s.cfg.write {
+	if s.cfg.Write {
 		list += writeTools
 		maps.Copy(tools, map[string]toolFunc{
 			"mark_messages":  detached(s.mark),
@@ -103,7 +105,7 @@ func (s *server) enabledTools() (json.RawMessage, map[string]toolFunc) {
 			"create_draft":   detached(s.createDraft),
 		})
 	}
-	if len(s.cfg.sendTo) > 0 {
+	if len(s.cfg.SendTo) > 0 {
 		list += sendTools
 		tools["send_message"] = detached(s.sendMessage)
 	}
@@ -117,7 +119,7 @@ func detached(tool toolFunc) toolFunc {
 	}
 }
 
-func (s *server) listFolders(ctx context.Context, _ arguments) (result, error) {
+func (s *Server) listFolders(ctx context.Context, _ arguments) (result, error) {
 	imap, err := s.connect(ctx)
 	if err != nil {
 		return result{}, err
@@ -129,14 +131,14 @@ func (s *server) listFolders(ctx context.Context, _ arguments) (result, error) {
 	}
 	var lines []string
 	for _, f := range folders {
-		lines = append(lines, fmt.Sprintf("%s | %d messages | %d unread", cleanField(f.name, 300), f.total, f.unread))
+		lines = append(lines, fmt.Sprintf("%s | %d messages | %d unread", message.CleanField(f.name, 300), f.total, f.unread))
 	}
 	return result{text: fence(lines...), n: len(lines)}, nil
 }
 
 // term reads one search term.
 func (a arguments) term(key string) (string, error) {
-	value := truncate(a.text(key), 200)
+	value := message.Truncate(a.text(key), 200)
 	if strings.ContainsFunc(value, unicode.IsControl) || (value != "" && squash(value) == "") {
 		return "", errInvalid
 	}
@@ -183,7 +185,7 @@ func parseFilter(args arguments) (filter, error) {
 	return f, err
 }
 
-func (s *server) search(ctx context.Context, args arguments) (result, error) {
+func (s *Server) search(ctx context.Context, args arguments) (result, error) {
 	folder := canonical(cmp.Or(args.text("folder"), inbox))
 	res := result{folder: folder}
 	f, err := parseFilter(args)
@@ -206,8 +208,8 @@ func (s *server) search(ctx context.Context, args arguments) (result, error) {
 	var lines []string
 	for _, row := range rows {
 		id := s.makeID(reference{row.uid, validity, folder})
-		from, subject, date := summary(row.literals[0])
-		to := addressHeader(row.literals[0], "to", 300)
+		from, subject, date := message.Summary(row.literals[0])
+		to := message.AddressHeader(row.literals[0], "to", 300)
 		res.ids = append(res.ids, id)
 		lines = append(lines, fmt.Sprintf("%s | %s | %s | %s | %d bytes | %s | To: %s", id, date, from, subject, row.size, row.state(), to))
 	}
@@ -233,17 +235,7 @@ func (f fetched) state() string {
 	return state
 }
 
-func readHeader(raw []byte) map[string]string {
-	header, _ := splitHeader(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), false)
-	return header
-}
-
-func summary(raw []byte) (from, subject, date string) {
-	header := readHeader(raw)
-	return addressHeader(raw, "from", 300), cleanField(header["subject"], 300), cleanField(header["date"], 300)
-}
-
-func (s *server) getMessage(ctx context.Context, args arguments) (result, error) {
+func (s *Server) getMessage(ctx context.Context, args arguments) (result, error) {
 	res := result{ids: args.list("id"), folder: s.folderOf(args.list("id")), n: 1}
 	imap, uids, err := s.openIDs(ctx, res.ids, false)
 	if err != nil {
@@ -258,14 +250,14 @@ func (s *server) getMessage(ctx context.Context, args arguments) (result, error)
 		return res, errMissing
 	}
 	raw := rows[0].literals[0]
-	from, subject, date := summary(raw)
+	from, subject, date := message.Summary(raw)
 	lines := []string{"From: " + from}
 	for _, name := range []string{"To", "Cc", "Reply-To"} {
-		if value := addressHeader(raw, strings.ToLower(name), maxHeader); value != "" {
+		if value := message.AddressHeader(raw, strings.ToLower(name), maxHeader); value != "" {
 			lines = append(lines, name+": "+value)
 		}
 	}
-	body := plainBody(raw)
+	body := message.PlainBody(raw)
 	truncated := rows[0].size > maxFetch
 	if len(body) > maxBody {
 		body, truncated = strings.ToValidUTF8(body[:maxBody], "\uFFFD"), true
@@ -279,7 +271,7 @@ func (s *server) getMessage(ctx context.Context, args arguments) (result, error)
 }
 
 // attachments reads the attachment list of an open message.
-func (s *session) attachments(uids []uint64) ([]attachment, error) {
+func (s *session) attachments(uids []uint64) ([]message.Attachment, error) {
 	rows, err := s.fetch(uids, "BODYSTRUCTURE", "BODYSTRUCTURE (")
 	if err != nil {
 		return nil, err
@@ -291,14 +283,10 @@ func (s *session) attachments(uids []uint64) ([]attachment, error) {
 		return nil, errors.New("structure missing")
 	}
 	_, text, _ := strings.Cut(rows[0].text, "BODYSTRUCTURE ")
-	structure, err := parseStructure(text)
-	if err != nil {
-		return nil, err
-	}
-	return attachments(structure, "", nil), nil
+	return message.ParseAttachments(text)
 }
 
-func (s *server) attachmentMetadata(ctx context.Context, args arguments) (result, error) {
+func (s *Server) attachmentMetadata(ctx context.Context, args arguments) (result, error) {
 	res := result{ids: args.list("id"), folder: s.folderOf(args.list("id"))}
 	imap, uids, err := s.openIDs(ctx, res.ids, false)
 	if err != nil {
@@ -320,7 +308,7 @@ func (s *server) attachmentMetadata(ctx context.Context, args arguments) (result
 	return res, nil
 }
 
-func (s *server) getAttachment(ctx context.Context, args arguments) (result, error) {
+func (s *Server) getAttachment(ctx context.Context, args arguments) (result, error) {
 	res := result{ids: args.list("id"), folder: s.folderOf(args.list("id")), n: 1}
 	imap, uids, err := s.openIDs(ctx, res.ids, false)
 	if err != nil {
@@ -331,41 +319,34 @@ func (s *server) getAttachment(ctx context.Context, args arguments) (result, err
 	if err != nil {
 		return res, err
 	}
-	i := slices.IndexFunc(list, func(a attachment) bool { return a.part == args.text("part") })
+	i := slices.IndexFunc(list, func(a message.Attachment) bool { return a.Part == args.text("part") })
 	if i < 0 {
 		return res, userError("no attachment with that part, see get_attachment_metadata")
 	}
 	tooLarge := userError("attachment too large, the limit is 3 MiB")
 	// Base64 adds a third, and line breaks.
-	if list[i].size > maxAttachment*3/2 {
+	if list[i].Size > maxAttachment*3/2 {
 		return res, tooLarge
 	}
-	rows, err := imap.fetchBody(uids, "["+list[i].part+"]")
+	rows, err := imap.fetchBody(uids, "["+list[i].Part+"]")
 	if err != nil {
 		return res, err
 	}
 	if len(rows) == 0 {
 		return res, errMissing
 	}
-	data := list[i].decode(rows[0].literals[0])
+	data := list[i].Decode(rows[0].literals[0])
 	if len(data) > maxAttachment {
 		return res, tooLarge
 	}
-	res.text, res.content = list[i].present(data, "attachment://"+shortHash(res.ids[0])+"/"+strconv.Itoa(i+1))
+	res.text, res.content = present(list[i], data, "attachment://"+shortHash(res.ids[0])+"/"+strconv.Itoa(i+1))
 	return res, nil
 }
 
-func (a attachment) decode(raw []byte) []byte {
-	if strings.EqualFold(a.encoding, "quoted-printable") {
-		raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-	}
-	return decodeTransfer(raw, map[string]string{"content-transfer-encoding": a.encoding})
-}
-
 // present returns text inside the fence, and all other data after it.
-func (a attachment) present(data []byte, uri string) (string, *toolContent) {
-	if strings.HasPrefix(a.contentType, "text/") && !bytes.ContainsRune(data, 0) {
-		if text, ok := toUTF8(data, a.charset); ok && !strings.ContainsRune(text, unicode.ReplacementChar) {
+func present(a message.Attachment, data []byte, uri string) (string, *toolContent) {
+	if strings.HasPrefix(a.ContentType, "text/") && !bytes.ContainsRune(data, 0) {
+		if text, ok := message.ToUTF8(data, a.Charset); ok && !strings.ContainsRune(text, unicode.ReplacementChar) {
 			return fence(a.String(), "", text), nil
 		}
 	}
