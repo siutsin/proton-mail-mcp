@@ -6,11 +6,11 @@ Read-only unless `WRITE` or `SEND_TO` is set. Mail returns as plain text in an u
 
 ## Tools
 
-|Enabled by|Tools|
-|---|---|
-|Always|`list_folders`, `search`, `get_message`, `get_attachment_metadata`, `get_attachment`|
+|Enabled by  |Tools                                                                                               |
+|------------|----------------------------------------------------------------------------------------------------|
+|Always      |`list_folders`, `search`, `get_message`, `get_attachment_metadata`, `get_attachment`                |
 |`WRITE=true`|`mark_messages`, `move_messages`, `label_messages`, `create_folder`, `rename_folder`, `create_draft`|
-|`SEND_TO`|`send_message`|
+|`SEND_TO`   |`send_message`                                                                                      |
 
 ## Login
 
@@ -41,7 +41,7 @@ Optional:
 - `BIND_ADDR`: listen address, `127.0.0.1` by default.
 - `PORT`: listen port, `8080` by default.
 
-Bridge is fixed to `127.0.0.1`, IMAP 1143 and SMTP 1025, both STARTTLS. The certificate is checked before the password is sent.
+Run this server and Bridge in the same network namespace, as sidecars. Bridge is fixed to `127.0.0.1`, IMAP 1143 and SMTP 1025, both STARTTLS. The certificate is checked before the password is sent.
 
 ## Security
 

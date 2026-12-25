@@ -11,6 +11,8 @@ on:
       - bridge/**
       - .github/workflows/bridge-image.yaml
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 1 * *'
 
 permissions: {}
 
@@ -42,6 +44,8 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - uses: siutsin/actions/setup-mise@c9835afcb5408558075a38acfb0900dfa5f522d990681e7d384871f29801e036 # setup-mise/v1.0.0
 
@@ -114,4 +118,3 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           skopeo copy --all --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$VERSION"
-          skopeo copy --all --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:latest"
