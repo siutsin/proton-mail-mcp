@@ -32,3 +32,7 @@ Run `make test` after changes. If local tooling needs a path override, state tha
 ## Privacy
 
 - Never put personal details, real mail content or secrets in files, commits, PRs or logs. Use reserved names such as `example.com` or `.test` in tests.
+
+## Release
+
+Only release with explicit approval. Push a new signed `vX.Y.Z` tag on a commit from the default branch. Follow the [release instructions](README.md#release) and verify the signed build with `gh attestation verify oci://ghcr.io/siutsin/proton-mail-mcp:X.Y.Z --repo siutsin/proton-mail-mcp`.
