@@ -1,4 +1,4 @@
-module github.com/siutsin/images/proton-mail-mcp
+module github.com/siutsin/proton-mail-mcp
 
 go 1.27.0
 
