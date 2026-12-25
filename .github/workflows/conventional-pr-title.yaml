@@ -13,4 +13,4 @@ jobs:
     permissions: {}
     steps:
       - name: Check PR title
-        uses: siutsin/actions/conventional-pr-title@c9835afcb5408558075a38acfb0900dfa5f522d990681e7d384871f29801e036
+        uses: siutsin/actions/conventional-pr-title@c9835afcb5408558075a38acfb0900dfa5f522d990681e7d384871f29801e036 # conventional-pr-title/v1.0.0
