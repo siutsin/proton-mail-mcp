@@ -6,9 +6,9 @@ ARG TARGETARCH
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
-COPY *.go ./
+COPY cmd ./cmd
 RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath \
-      -ldflags="-s -w -X main.version=$UPSTREAM_REF" -o /out/proton-mail-mcp .
+      -ldflags="-s -w -X main.version=$UPSTREAM_REF" -o /out/proton-mail-mcp ./cmd/proton-mail-mcp
 
 FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
 
