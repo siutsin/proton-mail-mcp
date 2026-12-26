@@ -1,82 +1,90 @@
 # proton-mail-mcp
 
-MCP server for Proton Mail through Proton Bridge on loopback. It is read-only unless `WRITE` or `SEND_TO` is set. Mail text comes back as plain text inside an untrusted-data fence, with capped results and sizes.
+Unofficial MCP server for Proton Mail through Proton Bridge. Not affiliated with or endorsed by Proton AG.
+
+Read-only unless `WRITE` or `SEND_TO` is set. Mail returns as plain text in an untrusted-data fence, with capped results and sizes.
 
 ## Tools
 
-| Enabled by   | Tools                                                                                                |
-|--------------|------------------------------------------------------------------------------------------------------|
-| Always       | `list_folders`, `search`, `get_message`, `get_attachment_metadata`, `get_attachment`                 |
-| `WRITE=true` | `mark_messages`, `move_messages`, `label_messages`, `create_folder`, `rename_folder`, `create_draft` |
-| `SEND_TO`    | `send_message`                                                                                       |
+|Enabled by  |Tools                                                                                               |
+|------------|----------------------------------------------------------------------------------------------------|
+|Always      |`list_folders`, `search`, `get_message`, `get_attachment_metadata`, `get_attachment`                |
+|`WRITE=true`|`mark_messages`, `move_messages`, `label_messages`, `create_folder`, `rename_folder`, `create_draft`|
+|`SEND_TO`   |`send_message`                                                                                      |
+
+## Login
+
+Bridge needs a one-time interactive sign-in. State lives in `HOME` (`/data` in the bridge image). Mount a persistent volume there, writable by user 1000.
+
+1. Start the bridge image with `setup-only sleep infinity`.
+2. Exec into the container and run `bridge --cli`.
+3. Sign in with the Proton account and complete two-factor authentication if asked.
+4. Run `info` in the CLI. Note the IMAP username and Bridge password it shows. These are for this server, not the Proton account password.
+5. In the CLI, run `cert export` with path `/tmp`. In the container, run `openssl x509 -in /tmp/cert.pem -noout -fingerprint -sha256`. Note the value after `=`. Then run `rm /tmp/*.pem`. The export also writes the private key.
+6. Stop the setup container. Start Bridge with `--noninteractive` on the same volume.
+7. Set the three values from steps 4 and 5 as the required variables below.
+
+The entrypoint creates a passphrase-free GPG key and `pass` store on first start. The volume alone can unlock the mailbox. Protect it like the mailbox, including in backups.
 
 ## Configuration
 
-Required environment variables:
+Required:
 
-- `PROTON_ADDRESS`: address of the Proton account.
-- `BRIDGE_PASSWORD`: password that Bridge gives for the account.
-- `BRIDGE_TLS_FINGERPRINT`: SHA-256 of the Bridge certificate, which IMAP and SMTP share.
+- `PROTON_ADDRESS`: Proton account address.
+- `BRIDGE_PASSWORD`: Bridge password from login step 4.
+- `BRIDGE_TLS_FINGERPRINT`: SHA-256 of the Bridge certificate.
 
-Optional environment variables:
+Optional:
 
 - `WRITE`: `true` turns on the organise and draft tools.
-- `SEND_TO`: comma-separated list of allowed recipients. An entry is an address, an `@domain` or `*`. If one recipient is not allowed, nothing is sent. A bad entry stops the server at start.
-- `FROM_NAME`: display name of the sender.
-- `BIND_ADDR`: address to listen on, `127.0.0.1` by default. Read [Security](#security) before you change it.
-- `PORT`: port to listen on, `8080` by default.
+- `SEND_TO`: comma-separated allowed recipients. An entry is an address, an `@domain` or `*`. If one recipient is not allowed, nothing is sent.
+- `FROM_NAME`: sender display name.
+- `BIND_ADDR`: listen address, `127.0.0.1` by default.
+- `PORT`: listen port, `8080` by default.
 
-Bridge is fixed to `127.0.0.1`, IMAP on 1143 and SMTP on 1025. Both use STARTTLS, and the certificate is checked before the password is sent.
+Run this server and Bridge in the same network namespace, as sidecars. Bridge is fixed to `127.0.0.1`, IMAP 1143 and SMTP 1025, both STARTTLS. The certificate is checked before the password is sent.
 
 ## Security
 
-Mail can hold instructions for the agent that reads it. With `SEND_TO=*`, such a mail can make the agent send your mail to anyone, so list only recipients that you trust.
+The server has no authentication and binds loopback by default. Set `BIND_ADDR=0.0.0.0` only behind an authenticated gateway. Never expose the port directly. Anyone who can reach it can use all enabled tools.
 
-The server has no authentication of its own and binds loopback (`127.0.0.1`) by default. Set `BIND_ADDR=0.0.0.0` only behind a gated route, such as an authenticated gateway. Never expose the port directly. Anyone who can reach it can use all enabled tools. The server answers a request to `/mcp` that has an `Origin` header with 403, so web pages in a browser cannot use the tools.
+Mail can hold instructions for the agent that reads it. With `SEND_TO=*`, such mail can make the agent send mail to anyone. List only trusted recipients.
 
-No tool deletes mail for good. To delete, move the message to Trash. Bridge deletes a message when it leaves its last folder, so the server refuses moves that can cause this, for example from All Mail or a label.
+No tool deletes mail for good. Move to Trash to delete.
 
-## Limits
+Limits: 30 calls a minute, 20 sends and 200 moves an hour, 3 MiB per attachment download. Message ids stop working when the server restarts or the message moves.
 
-- 30 calls a minute.
-- 20 sent messages and 200 moved messages an hour.
-- 3 MiB for each downloaded attachment, 4 MiB for each request and 5 MiB for a forwarded message.
+`/healthz` returns 200 with cached IMAP state. `/readyz` returns 503 until IMAP login works.
 
-If an address line is too long to show, the server leaves out the names and shows the addresses, so a long name cannot hide the real sender. If it cannot read the addresses, it shows `[address cannot be read]`.
+## Bridge image
 
-Message ids stop working when the server restarts or the message moves.
+`ghcr.io/siutsin/proton-bridge` is an unofficial build of unmodified [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge), headless, no self-update. The tag is the upstream version. Source is the upstream commit in the image `org.opencontainers.image.revision` label. Packaging is `bridge/` in this repository at the attested commit. Rebuild with `docker build bridge`. Licence notices are in `/usr/share/doc/proton-bridge/` in the image.
 
-## Health
+IMAP and SMTP listen on loopback only. Never expose them.
 
-`/healthz` always returns 200 with cached IMAP state in its body, refreshed in the background once a minute. `/readyz` returns 503 until IMAP login works.
+## Third-party dependencies
 
-## Search
+- `golang.org/x/text`: the only Go module. Decodes Chinese, Japanese and other legacy charsets.
+- [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge): upstream GPL-3.0-or-later, unmodified, in the bridge image.
+- Distroless `static-debian13`: wrapper runtime, CA certificates and tzdata only.
+- Debian bookworm slim: bridge runtime, with `gnupg`, `pass`, `libsecret` and `libfido2`.
+- Go toolchain image: build only, not shipped.
 
-Bridge only matches raw message bytes, so the server itself matches a query with non-ASCII text against the decoded text of the newest 2000 messages in the date window. It reads the first 512 KiB of each one. The server also matches the `from`, `to` and `subject` terms.
-
-An ASCII query goes to Bridge. It misses text that a line break splits in the source, which is more likely for phrases and long numbers in Chinese or Japanese mail.
+Everything else is Go standard library or code in this repository, including the IMAP client and MIME reader.
 
 ## Development
-
-The server is written in Go, and its image uses a distroless base. The only module is `golang.org/x/text`, which decodes Chinese, Japanese and other legacy charsets. An unknown charset, such as UTF-7 or ISO-2022-KR, shows an `[unsupported charset x]` note in the body.
-
-The command is in `cmd/proton-mail-mcp`. `internal/mcp` holds the server, its tools and the Bridge client, and `internal/message` reads raw mail.
-
-Install [mise](https://mise.jdx.dev), then run in the repository root:
 
 ```bash
 mise install
 make test
 ```
 
-To check only the Go code, run `make lint-go test-go`.
-
 ## Release
 
-Choose an unused version and a commit on the default branch. For example, run `git tag -s v1.2.3 <commit> -m v1.2.3` and `git push origin refs/tags/v1.2.3`. The workflow scans both platforms and publishes `ghcr.io/siutsin/proton-mail-mcp` as `1.2.3`. Only the highest version gets `latest`. If the version exists, the workflow fails.
+Push a signed `vX.Y.Z` tag on a commit from the default branch. The workflow publishes `ghcr.io/siutsin/proton-mail-mcp:X.Y.Z` for amd64 and arm64, with SBOM, provenance and attestation. Bridge image publishes from `master` when `bridge/` changes.
 
-To verify the signed build attestation, run `gh attestation verify oci://ghcr.io/siutsin/proton-mail-mcp:1.2.3 --repo siutsin/proton-mail-mcp`.
+Verify: `gh attestation verify oci://ghcr.io/siutsin/proton-mail-mcp:X.Y.Z --repo siutsin/proton-mail-mcp`
 
 ## Licence
 
-MIT
+MIT for this repository. Bridge image is GPL-3.0-or-later, as upstream.

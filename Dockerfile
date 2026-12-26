@@ -11,7 +11,7 @@ COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath \
       -ldflags="-s -w -X main.version=$UPSTREAM_REF" -o /out/proton-mail-mcp ./cmd/proton-mail-mcp
 
-FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 # Source commit in this repository, set at build time.
 ARG UPSTREAM_SHA=
