@@ -51,7 +51,7 @@
       "description": "Watch the pinned Bridge upstream ref.",
       "managerFilePatterns": ["/bridge/Dockerfile$/"],
       "matchStrings": [
-        "ARG UPSTREAM_REF=(?<currentValue>v[0-9]+(?:\\.[0-9]+)*)"
+        "ARG UPSTREAM_REF=(?<currentValue>v[0-9]+(?:\\.[0-9]+)*)\nARG UPSTREAM_SHA=(?<currentDigest>[0-9a-f]{40})"
       ],
       "depNameTemplate": "ProtonMail/proton-bridge",
       "datasourceTemplate": "github-tags",
