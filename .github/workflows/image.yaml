@@ -78,7 +78,7 @@ jobs:
           name: image
           path: ${{ runner.temp }}/release
 
-      - uses: siutsin/actions/publish-image@e38a25b0ffc1093a62309bc9bc84fa7a388b6911346466de1580827b6a2449a8 # publish-image/v1.0.0
+      - uses: siutsin/actions/publish-image@3fbe3e8b3956032f2054b16ed047edb72afc641e847ec2b7225dcacdfd5d68ef # publish-image/v1.1.0
         with:
           archive: ${{ runner.temp }}/release/image.tar
           image: ${{ env.IMAGE }}
