@@ -67,7 +67,7 @@ IMAP and SMTP listen on loopback only. Never expose them.
 - `golang.org/x/text`: the only Go module. Decodes Chinese, Japanese and other legacy charsets.
 - [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge): upstream GPL-3.0-or-later, unmodified, in the bridge image.
 - Distroless `static-debian13`: wrapper runtime, CA certificates and tzdata only.
-- Debian bookworm slim: bridge runtime, with `gnupg`, `pass`, `libsecret` and `libfido2`.
+- Alpine 3.25: bridge runtime, with `gpg`, `gpg-agent`, `pass`, `libsecret` and `libfido2`.
 - Go toolchain image: build only, not shipped.
 
 Everything else is Go standard library or code in this repository, including the IMAP client and MIME reader.
