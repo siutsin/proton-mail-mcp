@@ -58,16 +58,16 @@ Limits: 30 calls a minute, 20 sends and 200 moves an hour, 3 MiB per attachment 
 
 ## Bridge image
 
-`ghcr.io/siutsin/proton-bridge` is an unofficial build of unmodified [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge), headless, no self-update. The tag is the upstream version. Source is the upstream commit in the image `org.opencontainers.image.revision` label. Packaging is `bridge/` in this repository at the attested commit. Rebuild with `docker build bridge`. Licence notices are in `/usr/share/doc/proton-bridge/` in the image.
+`ghcr.io/siutsin/proton-bridge` is an unofficial build of [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge), headless, no self-update, with patched Go module versions listed in `bridge/Dockerfile`. The tag is the upstream version. Upstream source is the commit in the image `org.opencontainers.image.revision` label, built with the Go module floors in `bridge/Dockerfile`. Packaging is `bridge/` in this repository at the attested commit. Rebuild with `docker build bridge`. Licence notices are in `/usr/share/doc/proton-bridge/` in the image.
 
 IMAP and SMTP listen on loopback only. Never expose them.
 
 ## Third-party dependencies
 
 - `golang.org/x/text`: the only Go module. Decodes Chinese, Japanese and other legacy charsets.
-- [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge): upstream GPL-3.0-or-later, unmodified, in the bridge image.
+- [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge): upstream GPL-3.0-or-later, built with patched Go module versions in `bridge/Dockerfile`.
 - Distroless `static-debian13`: wrapper runtime, CA certificates and tzdata only.
-- Debian bookworm slim: bridge runtime, with `gnupg`, `pass`, `libsecret` and `libfido2`.
+- Alpine 3.25: bridge runtime, with `gpg`, `gpg-agent`, `pass`, `libsecret` and `libfido2`.
 - Go toolchain image: build only, not shipped.
 
 Everything else is Go standard library or code in this repository, including the IMAP client and MIME reader.
