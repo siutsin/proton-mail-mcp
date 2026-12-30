@@ -12,7 +12,7 @@ on:
       - .github/workflows/bridge-image.yaml
   workflow_dispatch:
   schedule:
-    - cron: '17 3 1 * *'
+    - cron: '17 3 * * 1'
 
 permissions: {}
 
@@ -51,12 +51,16 @@ jobs:
 
       - uses: siutsin/actions/setup-mise@3e28fe5bcc4dee7f8c1f885f2644113b968c03e21ccd9b69c86c2534572d6c5a # setup-mise/v1.1.0
 
-      - uses: siutsin/actions/build-image@3e28fe5bcc4dee7f8c1f885f2644113b968c03e21ccd9b69c86c2534572d6c5a # build-image/v1.1.0
+      - uses: siutsin/actions/build-image@41b532bd96ea47d4e422b9a37dc802d0b55970c06baafcbdfaf18d416f5adaf4 # build-image/v1.2.0
         id: build
         with:
           context: bridge
           upstream_ref: ${{ steps.upstream.outputs.version }}
           upstream_sha: ${{ steps.upstream.outputs.sha }}
+          verify_binary: usr/local/bin/bridge
+          report_severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          fail_severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          fail_unfixed: 'false'
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
