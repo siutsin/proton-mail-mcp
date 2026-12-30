@@ -22,9 +22,9 @@ RUN REF="${UPSTREAM_SHA:-$UPSTREAM_REF}" \
       golang.org/x/text@v0.45.0 \
       google.golang.org/grpc@v1.86.0; do \
       mod="${spec%@*}"; min="${spec#*@}"; \
-      cur="$(go list -m -f '{{.Version}}' "$mod")"; \
+      cur="$(go list -m -f '{{.Version}}' "$mod")" || exit 1; \
       if [ "$(printf '%s\n%s\n' "$cur" "$min" | sort -V | head -n1)" != "$min" ]; then \
-        go get "$mod@$min"; \
+        go get "$mod@$min" || exit 1; \
       fi; \
     done \
     && go mod tidy \
