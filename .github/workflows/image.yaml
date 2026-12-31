@@ -46,7 +46,7 @@ jobs:
 
       - uses: siutsin/actions/setup-mise@3e28fe5bcc4dee7f8c1f885f2644113b968c03e21ccd9b69c86c2534572d6c5a # setup-mise/v1.1.0
 
-      - uses: siutsin/actions/build-image@3e28fe5bcc4dee7f8c1f885f2644113b968c03e21ccd9b69c86c2534572d6c5a # build-image/v1.1.0
+      - uses: siutsin/actions/build-image@41b532bd96ea47d4e422b9a37dc802d0b55970c06baafcbdfaf18d416f5adaf4 # build-image/v1.2.0
         id: build
         with:
           upstream_ref: ${{ steps.release.outputs.version || 'dev' }}
